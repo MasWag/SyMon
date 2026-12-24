@@ -2,6 +2,7 @@
 #include "signature.hh"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <istream>
@@ -189,16 +190,20 @@ protected:
       : sig(sig), is(is), unknownEvents(unknownEvents) {
   }
 
-  //! @brief Read the next line, and count it
+  /*!
+    @brief Read the next line, and count it
+
+    @retval false If there are no more lines
+    @throw TimedWordParseError If reading fails. The line can be incomplete in this case.
+   */
   bool readLine(std::string &line) {
     ++lineNumber;
-    if (std::getline(is, line)) {
-      return true;
-    }
-    if (is.bad()) {
+    const bool result = static_cast<bool>(std::getline(is, line));
+    // libc++ handles read errors of the standard input as the end of the input. We have to check them in stdio.
+    if (is.bad() || (&is == &std::cin && std::ferror(stdin))) {
       fail("failed to read the timed word");
     }
-    return false;
+    return result;
   }
 
   [[noreturn]] void fail(const std::string &message) const {

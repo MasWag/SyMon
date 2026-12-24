@@ -1,5 +1,6 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/mpl/list.hpp>
+#include <cstdio>
 #include <sstream>
 #include "../src/ppl_rational.hh"
 #include "../src/timed_word_parser.hh"
@@ -179,6 +180,26 @@ BOOST_FIXTURE_TEST_CASE(readError, MalformedWordFixture)
   BOOST_CHECK_EXCEPTION(parser.parse(event), TimedWordParseError, [](const TimedWordParseError &e) {
     return std::string(e.what()) == "line 2: failed to read the timed word";
   });
+}
+
+BOOST_FIXTURE_TEST_CASE(standardInputError, MalformedWordFixture)
+{
+  // Simulate the behavior of libc++: std::cin only has eofbit after an incomplete line, but stdin has an error.
+  BOOST_REQUIRE(std::freopen(PROJECT_ROOT, "r", stdin) != nullptr);
+  BOOST_REQUIRE_EQUAL(std::fgetc(stdin), EOF);
+  BOOST_REQUIRE(std::ferror(stdin));
+  std::stringbuf buffer("end 1");
+  std::streambuf *original = std::cin.rdbuf(&buffer);
+  std::stringstream sigStream("end\t0\t0\n");
+  Signature sig(sigStream);
+  TimedWordParser<double> parser{std::cin, sig};
+  TimedWordEvent<double> event;
+  BOOST_CHECK_EXCEPTION(parser.parse(event), TimedWordParseError, [](const TimedWordParseError &e) {
+    return std::string(e.what()) == "line 1: failed to read the timed word";
+  });
+  std::cin.rdbuf(original);
+  std::cin.clear();
+  std::clearerr(stdin);
 }
 
 BOOST_AUTO_TEST_CASE(exactRational)
