@@ -157,32 +157,76 @@ assert_example_output() {
     [ "$output" = "Error: stdin: line 1: failed to read the timed word" ]
 }
 
-# Usage: matches <mode> <expression>, where the timed word is given from the standard input
-matches() {
+# Usage: check_matches <mode> <expression> <timed word> [<pattern>]
+# Check that an output line matches the pattern, or that there are no matches if the pattern is omitted
+check_matches() {
     SPEC=$(mktemp)
-    printf 'var { x: string; p: param; q: param; }\nsignature a { s: string; }\nsignature b { s: string; }\n%s\n' "$2" > "$SPEC"
-    "${BUILD_DIR}/symon" "$1" -nf "$SPEC"
+    printf 'var { x: string; n: number; p: param; q: param; }\nsignature a { s: string; }\nsignature b { s: string; }\n%s\n' "$2" > "$SPEC"
+    run "${BUILD_DIR}/symon" "$1" -nf "$SPEC" <<< "$3"
     rm -f "$SPEC"
+    echo "$1 $2: $output"
+    [ "$status" -eq 0 ] || return 1
+    if [ $# -eq 3 ]; then
+        [ -z "$output" ]
+    else
+        [[ "$output" == $4 ]]
+    fi
 }
 
 @test "conjunction" {
     WORD=$'a u 1\nb v 2.5'
     for mode in -b -d -p; do
-        [[ "$(matches $mode 'a(s) && a(s)' <<< "$WORD")" == *"time-point 0"* ]]
-        [[ "$(matches $mode 'all_of { a(s) } and { a(s | s == x) } and { a(s | s != "v") }; b(s)' <<< "$WORD")" == *"time-point 1"*"x0 == u"* ]]
-        [[ "$(matches $mode 'within (<= 3) { a(s); b(s) } && within (>= 2) { a(s); b(s) }' <<< "$WORD")" == *"time-point 1"* ]]
-        [ -z "$(matches $mode 'within (<= 3) { a(s); b(s) } && within (> 2.5) { a(s); b(s) }' <<< "$WORD")" ]
-        [ -z "$(matches $mode 'a(s) && b(s)' <<< "$WORD")" ]
+        check_matches $mode 'a(s) && a(s)' "$WORD" '*time-point 0*'
+        check_matches $mode 'all_of { a(s) } and { a(s | s == x) } and { a(s | s != "v") }; b(s)' "$WORD" '*time-point 1*x0 == u*'
+        check_matches $mode 'within (<= 3) { a(s); b(s) } && within (>= 2) { a(s); b(s) }' "$WORD" '*time-point 1*'
+        check_matches $mode 'within (<= 3) { a(s); b(s) } && within (> 2.5) { a(s); b(s) }' "$WORD"
+        check_matches $mode 'a(s) && b(s)' "$WORD"
     done
 }
 
 @test "conjunction with timing parameters" {
     WORD=$'a u 1\nb v 3'
     # The timing parameters p and q are A and B, respectively
-    run matches -p 'within (<= p) { a(s); b(s) } && within (= q) { a(s); b(s) }' <<< "$WORD"
-    [[ "$output" == *"B = 3, A >= 3"* ]]
-    run matches -p '(a(s); within (= p) { b(s) }) && (within (= q) { a(s) }; b(s))' <<< "$WORD"
-    [[ "$output" == *"B = 1, A = 2"* ]]
+    check_matches -p 'within (<= p) { a(s); b(s) } && within (= q) { a(s); b(s) }' "$WORD" '*B = 3, A >= 3*'
+    check_matches -p '(a(s); within (= p) { b(s) }) && (within (= q) { a(s) }; b(s))' "$WORD" '*B = 1, A = 2*'
+}
+
+@test "conjunction with unobservable transitions" {
+    WORD=$'a u 1\nb v 3'
+    WAIT='within (= 1) { unobservable( | | x := x) }'
+    for mode in -b -d -p; do
+        # Only one of the expressions has an unobservable transition
+        check_matches $mode "(unobservable( | 1 = 1); a(s)) && a(s)" "$WORD" '*time-point 0*'
+        check_matches $mode "a(s) && (unobservable( | 1 = 1); a(s))" "$WORD" '*time-point 0*'
+        check_matches $mode "(a(s); $WAIT; b(s)) && (a(s); b(s))" "$WORD" '*time-point 1*'
+        # Both expressions have unobservable transitions at different times
+        check_matches $mode "($WAIT; $WAIT; a(s)) && a(s)" "$WORD"
+        check_matches $mode "(a(s); $WAIT; $WAIT; b(s)) && (a(s); $WAIT; b(s))" "$WORD" '*time-point 1*'
+        # Both expressions must finish at the same time
+        check_matches $mode "(a(s); $WAIT) && a(s)" "$WORD"
+        check_matches $mode "a(s) && (a(s); $WAIT)" "$WORD"
+        check_matches $mode "(a(s); $WAIT; $WAIT) && (a(s); $WAIT)" "$WORD"
+        check_matches $mode "(a(s); $WAIT) && (a(s); $WAIT)" "$WORD" '*time-point 1*'
+        [ "$(grep -c '@' <<< "$output")" -eq 1 ]
+        # The conjunction can continue after one of them passes a final state
+        check_matches $mode "((a(s); ($WAIT)?) && a(s)); b(s)" "$WORD" '*time-point 1*'
+    done
+}
+
+@test "conjunction executes the left and right updates in this order" {
+    EXPR='(a(s | | n := 0); b(s | | n := n + 1)) && (a(s); b(s | | n := n + 2))'
+    check_matches -b "$EXPR" $'a u 1\nb v 3' '*x0 == 3*'
+    check_matches -d "$EXPR" $'a u 1\nb v 3' '*A = 3*'
+    check_matches -p "$EXPR" $'a u 1\nb v 3' '*Num: A = 3*'
+    # The assignment of the right expression is executed last
+    check_matches -b 'a(s | | n := 5) && a(s | | n := 7)' 'a u 1' '*x0 == 7*'
+}
+
+@test "unobservable transitions do not go back to the past" {
+    for mode in -b -d -p; do
+        check_matches $mode 'a(s); within (= 2) { b(s); unobservable( | | x := x) }' $'a u 1\nb v 4'
+        check_matches $mode 'a(s); within (= 2) { b(s); unobservable( | | x := x) }' $'a u 1\nb v 2' '*time-point 2*'
+    done
 }
 
 @test "unknown events" {

@@ -118,7 +118,7 @@ static bool eval(const TimingValuation &clockValuation, const std::vector<Timing
 
   Compute the time increment that satisfies all equality guards x == c under the given clock valuation.
   Returns 0.0 if the guard is empty,
-  std::nullopt if equalities imply different increments,
+  std::nullopt if equalities imply different increments or a negative increment,
   and throws if any non-equality constraint is present.
 
 */
@@ -138,6 +138,9 @@ static std::optional<double> diff(const TimingValuation &clockValuation, const s
   }
   if (!result)
     result = 0.0;
+  // We cannot go back to the past
+  if (*result < 0)
+    return std::nullopt;
   return result;
 }
 

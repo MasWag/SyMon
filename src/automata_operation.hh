@@ -3,8 +3,15 @@
 #include "automaton.hh"
 #include "common_types.hh"
 #include "parametric_timing_constraint.hh"
+#include <algorithm>
+#include <boost/unordered_map.hpp>
+#include <memory>
 #include <ostream>
 #include <ppl.hh>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 /*!
  * @brief Compute the disjunction of two timed automata.
@@ -35,6 +42,9 @@ disjunction(TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint,
  * We take the intersection of two timed automata by taking a product of them.
  * @note We assume that the string and number variables and timing parameters are global,
  *       i.e., they are shared between the two automata. In contrast, the clock variables are local to each automaton.
+ * @note For each event, both guards are evaluated first, and then the left and right updates are executed in this order.
+ * @note An unobservable transition moves only one of the automata. Since both automata must finish at the same time, we
+ *       use one more clock variable for each automaton for the time since its latest arrival at a final state.
  *
  * @param[in] left   The first (left-hand) timed automaton.
  * @param[in] right  The second (right-hand) timed automaton.
@@ -45,119 +55,154 @@ TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update>
 conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> &left,
             const TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> &right) {
   using State = AutomatonState<StringConstraint, NumberConstraint, TimingConstraint, Update>;
+  using Transition = AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update>;
   using StatePtr = std::shared_ptr<State>;
   // Create a new automaton for the intersection
   TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> result;
-  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize;
+  const auto hasUnobservable = [](const auto &automaton) {
+    return std::any_of(automaton.states.begin(), automaton.states.end(),
+                       [](const auto &state) { return state->next.find(unobservableActionID) != state->next.end(); });
+  };
+  const bool useFinalClocks = hasUnobservable(left) || hasUnobservable(right);
+  // The clock variables for the time since the latest arrival at a final state
+  const VariableID leftFinalClock = left.clockVariableSize + right.clockVariableSize;
+  const VariableID rightFinalClock = leftFinalClock + 1;
+  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize + (useFinalClocks ? 2 : 0);
   result.stringVariableSize = std::max(left.stringVariableSize, right.stringVariableSize);
   result.numberVariableSize = std::max(left.numberVariableSize, right.numberVariableSize);
   if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
     result.parameterSize = left.parameterSize;
   }
   result.initialStates.reserve(left.initialStates.size() * right.initialStates.size());
+
+  // The kinds of the states of the product automaton
+  enum class Kind {
+    // It is final if both states are final
+    NORMAL,
+    // It is final and has no successors
+    ONLY_FINAL,
+    // It is not final even if both states are final
+    NON_FINAL
+  };
   // Create a map to hold the states of the product automaton
   std::unordered_map<State *, std::pair<StatePtr, StatePtr>> stateMap;
-  boost::unordered_map<std::pair<State *, State *>, StatePtr> reverseStateMap;
+  boost::unordered_map<std::tuple<State *, State *, int>, StatePtr> reverseStateMap;
   std::vector<StatePtr> waitingStates;
   waitingStates.reserve(left.states.size() * right.states.size());
+  // Return the state of the product automaton. We create it if it does not exist
+  const auto getState = [&](const StatePtr &leftState, const StatePtr &rightState, Kind kind) {
+    auto &state = reverseStateMap[std::make_tuple(leftState.get(), rightState.get(), static_cast<int>(kind))];
+    if (!state) {
+      state = std::make_shared<State>(kind != Kind::NON_FINAL && leftState->isMatch && rightState->isMatch);
+      // The transitions do not own their targets
+      result.states.push_back(state);
+      if (kind != Kind::ONLY_FINAL) {
+        stateMap[state.get()] = {leftState, rightState};
+        waitingStates.push_back(state);
+      }
+    }
+    return state;
+  };
+
+  // Adjust the guard of each automaton to the clock variables of the product automaton
+  const auto liftGuard = [&](const TimingConstraint &guard, bool isLeft) {
+    if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+      const std::size_t dimension = result.parameterSize + result.clockVariableSize;
+      if (isLeft) {
+        return adjustDimension(guard, dimension);
+      }
+      return adjustDimension(shift(adjustDimension(guard, result.parameterSize + right.clockVariableSize),
+                                   left.clockVariableSize, result.parameterSize),
+                             dimension);
+    } else {
+      return isLeft ? guard : shift(guard, left.clockVariableSize);
+    }
+  };
+  // The guard that the clock variable is zero
+  const auto isZero = [&](VariableID clock) {
+    if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+      TimingConstraint guard(result.parameterSize + result.clockVariableSize);
+      guard.add_constraint(Parma_Polyhedra_Library::Variable(result.parameterSize + clock) == 0);
+      return guard;
+    } else {
+      return TimingConstraint{ConstraintMaker(clock) == 0};
+    }
+  };
+  // Append the clock variables reset by a transition of one of the automata
+  const auto appendResetVars = [&](std::vector<VariableID> &resetVars, const Transition &transition, bool isLeft) {
+    for (const VariableID var: transition.resetVars) {
+      resetVars.push_back(isLeft ? var : var + left.clockVariableSize);
+    }
+    if (useFinalClocks && transition.target.lock()->isMatch) {
+      resetVars.push_back(isLeft ? leftFinalClock : rightFinalClock);
+    }
+  };
+  const auto append = [](auto &to, const auto &from) { to.insert(to.end(), from.begin(), from.end()); };
+
   // Create the initial states of the product automaton
   for (const auto &leftInitial: left.initialStates) {
     for (const auto &rightInitial: right.initialStates) {
-      auto newState = std::make_shared<State>(leftInitial->isMatch && rightInitial->isMatch);
-      stateMap[newState.get()] = {leftInitial, rightInitial};
-      reverseStateMap[std::make_pair(leftInitial.get(), rightInitial.get())] = newState;
-      result.initialStates.push_back(newState);
-      result.states.push_back(newState);
-      waitingStates.push_back(newState);
+      result.initialStates.push_back(getState(leftInitial, rightInitial, Kind::NORMAL));
     }
   }
 
   // Process the waiting states
   while (!waitingStates.empty()) {
-    auto currentState = waitingStates.back();
+    const auto currentState = waitingStates.back();
     waitingStates.pop_back();
-    auto &[leftState, rightState] = stateMap[currentState.get()];
+    const auto [leftState, rightState] = stateMap.at(currentState.get());
 
-    // Create transitions for the product automaton
+    // For the observable actions, both automata move together
     for (const auto &[label, leftTransitions]: leftState->next) {
+      const auto it = rightState->next.find(label);
+      if (label == unobservableActionID || it == rightState->next.end()) {
+        continue;
+      }
       for (const auto &leftTransition: leftTransitions) {
-        auto it = rightState->next.find(label);
-        if (it == rightState->next.end()) {
+        for (const auto &rightTransition: it->second) {
+          Transition transition = leftTransition;
+          append(transition.stringConstraints, rightTransition.stringConstraints);
+          append(transition.numConstraints, rightTransition.numConstraints);
+          append(transition.update.stringUpdate, rightTransition.update.stringUpdate);
+          append(transition.update.numberUpdate, rightTransition.update.numberUpdate);
+          transition.resetVars.clear();
+          appendResetVars(transition.resetVars, leftTransition, true);
+          appendResetVars(transition.resetVars, rightTransition, false);
+          transition.guard = liftGuard(leftTransition.guard, true) && liftGuard(rightTransition.guard, false);
+          transition.target = getState(leftTransition.target.lock(), rightTransition.target.lock(), Kind::NORMAL);
+          currentState->next[label].push_back(std::move(transition));
+        }
+      }
+    }
+
+    // For the unobservable action, only one of the automata moves
+    for (const bool isLeft: {true, false}) {
+      const auto &movingState = isLeft ? leftState : rightState;
+      const auto it = movingState->next.find(unobservableActionID);
+      if (it == movingState->next.end()) {
+        continue;
+      }
+      for (const auto &original: it->second) {
+        Transition transition = original;
+        transition.resetVars.clear();
+        appendResetVars(transition.resetVars, original, isLeft);
+        transition.guard = liftGuard(original.guard, isLeft);
+        const auto leftTarget = isLeft ? original.target.lock() : leftState;
+        const auto rightTarget = isLeft ? rightState : original.target.lock();
+        auto &transitions = currentState->next[unobservableActionID];
+        if (!leftTarget->isMatch || !rightTarget->isMatch) {
+          transition.target = getState(leftTarget, rightTarget, Kind::NORMAL);
+          transitions.push_back(std::move(transition));
           continue;
         }
-        for (const auto &rightTransition: it->second) {
-          // Create a new transition in the product automaton
-          std::vector<StringConstraint> stringConstraints;
-          stringConstraints.reserve(leftTransition.stringConstraints.size() + rightTransition.stringConstraints.size());
-          std::copy(leftTransition.stringConstraints.begin(), leftTransition.stringConstraints.end(),
-                    std::back_inserter(stringConstraints));
-          std::copy(rightTransition.stringConstraints.begin(), rightTransition.stringConstraints.end(),
-                    std::back_inserter(stringConstraints));
-
-          std::vector<NumberConstraint> numConstraints;
-          numConstraints.reserve(leftTransition.numConstraints.size() + rightTransition.numConstraints.size());
-          std::copy(leftTransition.numConstraints.begin(), leftTransition.numConstraints.end(),
-                    std::back_inserter(numConstraints));
-          std::copy(rightTransition.numConstraints.begin(), rightTransition.numConstraints.end(),
-                    std::back_inserter(numConstraints));
-
-          Update update;
-          update.stringUpdate.reserve(leftTransition.update.stringUpdate.size() +
-                                      rightTransition.update.stringUpdate.size());
-          std::copy(leftTransition.update.stringUpdate.begin(), leftTransition.update.stringUpdate.end(),
-                    std::back_inserter(update.stringUpdate));
-          std::copy(rightTransition.update.stringUpdate.begin(), rightTransition.update.stringUpdate.end(),
-                    std::back_inserter(update.stringUpdate));
-
-          update.numberUpdate.reserve(leftTransition.update.numberUpdate.size() +
-                                      rightTransition.update.numberUpdate.size());
-          std::copy(leftTransition.update.numberUpdate.begin(), leftTransition.update.numberUpdate.end(),
-                    std::back_inserter(update.numberUpdate));
-          std::copy(rightTransition.update.numberUpdate.begin(), rightTransition.update.numberUpdate.end(),
-                    std::back_inserter(update.numberUpdate));
-
-          // Reset variables are combined from both transitions
-          std::vector<VariableID> resetVars;
-          resetVars.reserve(leftTransition.resetVars.size() + rightTransition.resetVars.size());
-          std::copy(leftTransition.resetVars.begin(), leftTransition.resetVars.end(), std::back_inserter(resetVars));
-          for (const auto &var: rightTransition.resetVars) {
-            // Adjust the variable ID for the right automaton
-            resetVars.push_back(var + left.clockVariableSize);
-          }
-
-          // Create the guard for the transition
-          TimingConstraint guard;
-          if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-            const std::size_t dimension = result.parameterSize + result.clockVariableSize;
-            guard = adjustDimension(leftTransition.guard, dimension) &&
-                    shift(adjustDimension(rightTransition.guard, result.parameterSize + right.clockVariableSize),
-                          left.clockVariableSize, result.parameterSize);
-          } else {
-            guard = leftTransition.guard && shift(rightTransition.guard, left.clockVariableSize);
-          }
-
-          // Check if the target state already exists
-          auto it2 = reverseStateMap.find(
-              std::make_pair(leftTransition.target.lock().get(), rightTransition.target.lock().get()));
-          if (it2 != reverseStateMap.end()) {
-            // If it exists, add the transition to the existing state
-            currentState->next[label].push_back({std::move(stringConstraints), std::move(numConstraints),
-                                                 std::move(update), std::move(resetVars), std::move(guard),
-                                                 it2->second});
-          } else {
-            // If it does not exist, create a new state
-            auto newTargetState = std::make_shared<State>(leftTransition.target.lock()->isMatch &&
-                                                          rightTransition.target.lock()->isMatch);
-            stateMap[newTargetState.get()] = {leftTransition.target.lock(), rightTransition.target.lock()};
-            reverseStateMap[std::make_pair(leftTransition.target.lock().get(), rightTransition.target.lock().get())] =
-                newTargetState;
-            currentState->next[label].push_back({std::move(stringConstraints), std::move(numConstraints),
-                                                 std::move(update), std::move(resetVars), std::move(guard),
-                                                 newTargetState});
-            // The transitions do not own their targets
-            result.states.push_back(newTargetState);
-            waitingStates.push_back(newTargetState);
-          }
+        // It is a match only if the other automaton finished at the same time
+        Transition finalTransition = transition;
+        finalTransition.guard = transition.guard && isZero(isLeft ? rightFinalClock : leftFinalClock);
+        finalTransition.target = getState(leftTarget, rightTarget, Kind::ONLY_FINAL);
+        transitions.push_back(std::move(finalTransition));
+        if (!leftTarget->next.empty() || !rightTarget->next.empty()) {
+          transition.target = getState(leftTarget, rightTarget, Kind::NON_FINAL);
+          transitions.push_back(std::move(transition));
         }
       }
     }

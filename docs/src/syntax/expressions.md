@@ -55,6 +55,13 @@ Composition operators
 
 Use parentheses when mixing operators if the intended grouping is not obvious.
 
+In `e1 && e2`, both expressions must match the same events and finish at the same
+time. `unobservable` in one of the expressions does not need a counterpart in the
+other. The global variables are shared: for each event, the guards of both
+expressions are evaluated first, and then the updates of `e1` and `e2` are executed
+in this order. Therefore, `e && e` can differ from `e` if `e` updates variables. For
+example, `x := x + 1` in `e` is executed twice for each event.
+
 Repetition and optional expressions
 -----------------------------------
 

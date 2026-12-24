@@ -26,4 +26,12 @@ BOOST_AUTO_TEST_SUITE(TimingConstraintTest)
         BOOST_CHECK(constraint.satisfy(0.6));
     }
 
+    BOOST_AUTO_TEST_CASE(Diff) {
+        const std::vector<TimingConstraint> guard = {ConstraintMaker(0) == 2};
+        BOOST_CHECK(diff({0.5}, guard) == std::optional<double>(1.5));
+        BOOST_CHECK(diff({2}, guard) == std::optional<double>(0));
+        // We cannot go back to the past
+        BOOST_CHECK(diff({3}, guard) == std::nullopt);
+    }
+
 BOOST_AUTO_TEST_SUITE_END() // TimingConstraintTest
