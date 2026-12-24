@@ -1,6 +1,7 @@
 #pragma once
 
 #include "automaton.hh"
+#include "common_types.hh"
 #include "observer.hh"
 #include "parametric_timing_constraint.hh"
 #include "ppl_rational.hh"
@@ -29,7 +30,6 @@ struct ParametricMonitorResult {
 class ParametricMonitor : public SingleSubject<ParametricMonitorResult>,
                           public Observer<TimedWordEvent<PPLRational, PPLRational>> {
 public:
-  static const constexpr std::size_t unobservableActinoID = 127;
 
   explicit ParametricMonitor(const ParametricTA &automaton) : automaton(automaton) {
     absTime = 0;
@@ -73,7 +73,7 @@ public:
     while (!currentConfigurations.empty()) {
       nextConfigurations.clear();
       for (const Configuration &conf: currentConfigurations) {
-        auto transitionIt = std::get<0>(conf)->next.find(unobservableActinoID);
+        auto transitionIt = std::get<0>(conf)->next.find(unobservableActionID);
         if (transitionIt == std::get<0>(conf)->next.end()) {
           continue;
         }
@@ -142,7 +142,7 @@ public:
     while (!currentConfigurations.empty()) {
       nextConfigurations.clear();
       for (const Configuration &conf: currentConfigurations) {
-        auto transitionIt = std::get<0>(conf)->next.find(unobservableActinoID);
+        auto transitionIt = std::get<0>(conf)->next.find(unobservableActionID);
         if (transitionIt == std::get<0>(conf)->next.end()) {
           continue;
         }

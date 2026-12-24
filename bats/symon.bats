@@ -107,3 +107,21 @@ assert_example_output() {
     done
     rm -rf "$DIR"
 }
+
+@test "any does not match unobservable transitions" {
+    # One of the action IDs is reserved for unobservable transitions
+    DIR=$(mktemp -d)
+    for size in 127 128 129; do
+        for i in $(seq 0 $((size - 1))); do
+            echo "signature ev$i { }"
+        done > "$DIR/signatures"
+        (cat "$DIR/signatures"; echo 'any') > "$DIR/any.symon"
+        (cat "$DIR/signatures"; echo 'any*; ev0()') > "$DIR/star.symon"
+        for mode in -b -d -p; do
+            [ -z "$("${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" < /dev/null)" ]
+            [ "$("${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" <<< "ev$((size - 1)) 1" | grep -o '@' | wc -l)" -eq 1 ]
+            [ "$("${BUILD_DIR}/symon" $mode -nf "$DIR/star.symon" <<< $'ev127 1\nev0 2' 2> /dev/null | grep -o '@' | wc -l)" -eq 1 ]
+        done
+    done
+    rm -rf "$DIR"
+}

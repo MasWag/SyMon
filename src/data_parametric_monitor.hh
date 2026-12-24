@@ -1,6 +1,7 @@
 #pragma once
 
 #include "automaton.hh"
+#include "common_types.hh"
 #include "observer.hh"
 #include "ppl_rational.hh"
 #include "subject.hh"
@@ -27,7 +28,6 @@ struct DataParametricMonitorResult {
 class DataParametricMonitor : public SingleSubject<DataParametricMonitorResult>,
                               public Observer<TimedWordEvent<PPLRational>> {
 public:
-  static const constexpr std::size_t unobservableActionID = 127;
   explicit DataParametricMonitor(const DataParametricTA &automaton) : automaton(automaton) {
     configurations.clear();
     // configurations.reserve(automaton.initialStates.size());

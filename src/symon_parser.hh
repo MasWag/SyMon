@@ -98,9 +98,9 @@ public:
     std::unordered_map<std::string, std::size_t> idMap;
     std::unordered_map<std::string, std::size_t> stringSizeMap;
     std::unordered_map<std::string, std::size_t> numberSizeMap;
-    std::size_t id = 0;
+    std::size_t index = 0;
     for (const auto &[name, stringVariables, numberVariables]: rawSignatures) {
-      idMap[name] = id++;
+      idMap[name] = visibleActionID(index++);
       stringSizeMap[name] = stringVariables.size();
       numberSizeMap[name] = numberVariables.size();
     }
@@ -179,8 +179,7 @@ public:
       }
       this->expr->states.push_back(newInitialState);
       this->expr->initialStates = {newInitialState};
-      // The magic number 127 is used to represent unobservable transitions
-      newInitialState->next[127] = std::move(newTransitions);
+      newInitialState->next[unobservableActionID] = std::move(newTransitions);
     }
   }
 
@@ -765,7 +764,7 @@ private:
         throw std::runtime_error(
             makeErrorMessage(("Undeclared action: " + identifier).c_str(), content, identifierListNode));
       }
-      actions.emplace_back(std::distance(this->signatures.begin(), it));
+      actions.emplace_back(visibleActionID(std::distance(this->signatures.begin(), it)));
     }
 
     return actions;
@@ -803,10 +802,10 @@ private:
       result.states.push_back(initialState);
       result.states.push_back(finalState);
       result.initialStates.push_back(initialState);
-      for (std::size_t signatureId = 0; signatureId < this->signatures.size(); ++signatureId) {
+      for (std::size_t index = 0; index < this->signatures.size(); ++index) {
         AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update> transition;
         transition.target = finalState;
-        initialState->next[signatureId] = {std::move(transition)};
+        initialState->next[visibleActionID(index)] = {std::move(transition)};
       }
       return result;
     } else if (kind == "atomic") {
@@ -837,14 +836,14 @@ private:
       }
 
       RawSignature *signature = nullptr;
-      std::size_t signatureId = 0;
+      Action actionId = unobservableActionID;
       if (!isUnobservable) {
-        for (auto &sig: this->signatures) {
-          if (sig.name == signatureName) {
-            signature = &sig;
+        for (std::size_t index = 0; index < this->signatures.size(); ++index) {
+          if (this->signatures[index].name == signatureName) {
+            signature = &this->signatures[index];
+            actionId = visibleActionID(index);
             break;
           }
-          signatureId++;
         }
         if (!signature) {
           throw std::runtime_error(
@@ -853,7 +852,6 @@ private:
         this->localStringVariables = &signature->stringVariables;
         this->localNumberVariables = &signature->numberVariables;
       } else {
-        signatureId = 127;
         static std::vector<std::string> emptyStringVars;
         static std::vector<std::string> emptyNumberVars;
         this->localStringVariables = &emptyStringVars;
@@ -949,7 +947,7 @@ private:
         }
       }
       transition.target = finalState;
-      initialState->next[signatureId] = {std::move(transition)};
+      initialState->next[actionId] = {std::move(transition)};
 
       // Clean up the local environment
       this->localStringVariables = nullptr;

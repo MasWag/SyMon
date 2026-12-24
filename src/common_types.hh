@@ -10,6 +10,16 @@ using Action = std::size_t;
 using ClockVariables = std::size_t;
 using VariableID = std::size_t;
 
+//! @brief The action ID reserved for unobservable transitions
+static constexpr Action unobservableActionID = 127;
+
+/*!
+  @brief Return the action ID of the signature of the given index, skipping the one for unobservable transitions
+ */
+static constexpr Action visibleActionID(std::size_t signatureIndex) {
+  return signatureIndex < unobservableActionID ? signatureIndex : signatureIndex + 1;
+}
+
 /*!
   @brief An automaton
  */
