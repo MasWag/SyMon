@@ -29,7 +29,7 @@ public:
   }
   void deleteObserver(std::shared_ptr<Observer<T>> observer) {
     if (observer && this->observer == observer) {
-      observer.reset();
+      this->observer.reset();
     }
   }
 
