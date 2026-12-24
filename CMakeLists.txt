@@ -69,6 +69,7 @@ add_executable(
   test/signature_test.cc
   test/timed_word_parser_test.cc
   test/jsonl_word_parser_test.cc
+  test/jsonl_printer_test.cc
   test/boolean_monitor_test.cc
   test/automaton_parser_test.cc
   test/symbolic_update_test.cc

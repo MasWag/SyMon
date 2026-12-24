@@ -7,6 +7,7 @@
 
 #include "boolean_monitor.hh"
 #include "data_parametric_monitor.hh"
+#include "jsonl_printer.hh"
 #include "jsonl_word_parser.hh"
 #include "parametric_monitor.hh"
 #include "ppl_rational.hh"
@@ -27,7 +28,7 @@ using NonSymbolic::operator<<;
 using std::operator<<;
 using ::operator<<;
 
-//! @brief Format of the timed word
+//! @brief Format of the timed word and the result
 enum class Format { TEXT, JSONL };
 
 //! @brief Options on the syntax and the formats
@@ -37,6 +38,7 @@ struct ExecuteOptions {
   //! @brief What to do with an event that is not in the signature
   UnknownEventPolicy unknownEvents = UnknownEventPolicy::WARN;
   Format inputFormat = Format::TEXT;
+  Format outputFormat = Format::TEXT;
 };
 
 /*!
@@ -54,6 +56,7 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
             const std::string &timedWordFileName, const ExecuteOptions &options) {
   TAType TA;
   Signature signature;
+  VariableNames variableNames;
 
   // Open the automaton file
   std::ifstream taStream(timedAutomatonFileName);
@@ -76,6 +79,7 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
     parser.setGlobalData(TA);
 
     signature = parser.makeSignature();
+    variableNames = parser.getVariableNames();
   } else {
     // Use the old syntax parser
     BoostTAType BoostTA;
@@ -93,7 +97,11 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
 
   // construct Monitor and Printer
   const auto monitor = std::make_shared<Monitor>(TA);
-  monitor->addObserver(std::make_shared<Printer>());
+  if (options.outputFormat == Format::JSONL) {
+    monitor->addObserver(makeJsonlPrinter(*monitor, std::cout, variableNames));
+  } else {
+    monitor->addObserver(std::make_shared<Printer>());
+  }
 
   // construct TimedWordSource
   std::fstream timedWordFileStream;
@@ -161,6 +169,7 @@ int main(int argc, char *argv[]) {
   std::string timedAutomatonFileName;
   std::string unknownEventsName;
   std::string inputFormatName;
+  std::string outputFormatName;
   visible.add_options()("help,h", "help")("boolean,b", "non-parametric and  boolean mode")("dataparametric,d",
                                                                                            "data-parametric mode")(
       "parametric,p", "parametric mode")("new,n", "use the experimental syntax of SyMon")("version,V", "version")(
@@ -170,7 +179,9 @@ int main(int argc, char *argv[]) {
       "unknown-events", value<std::string>(&unknownEventsName)->default_value("warn"),
       "events not in the signature: skip them with a warning (warn) or reject the timed word (error)")(
       "input-format", value<std::string>(&inputFormatName)->default_value("text"),
-      "format of Timed Words: text or jsonl (only with --new)");
+      "format of Timed Words: text or jsonl (only with --new)")(
+      "output-format", value<std::string>(&outputFormatName)->default_value("text"),
+      "format of the result: text or jsonl (only with --new)");
 
   command_line_parser parser(argc, argv);
   parser.options(visible);
@@ -195,9 +206,9 @@ int main(int argc, char *argv[]) {
   if (unknownEventsName != "warn" && unknownEventsName != "error") {
     die("--unknown-events must be warn or error", 1);
   }
-  for (const auto &name: {inputFormatName}) {
+  for (const auto &name: {inputFormatName, outputFormatName}) {
     if (name != "text" && name != "jsonl") {
-      die("the input format must be text or jsonl", 1);
+      die("the input and output formats must be text or jsonl", 1);
     }
     if (name == "jsonl" && !vm.count("new")) {
       // The old syntax does not have the names of the fields and variables
@@ -208,6 +219,7 @@ int main(int argc, char *argv[]) {
   options.useNewSyntax = vm.count("new") > 0;
   options.unknownEvents = unknownEventsName == "error" ? UnknownEventPolicy::ERROR : UnknownEventPolicy::WARN;
   options.inputFormat = inputFormatName == "jsonl" ? Format::JSONL : Format::TEXT;
+  options.outputFormat = outputFormatName == "jsonl" ? Format::JSONL : Format::TEXT;
 
   if (vm.count("new")) {
     // Use the new syntax parser

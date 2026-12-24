@@ -29,6 +29,7 @@ Usage
 **-p**, **-parametric** fully parametric mode. <br />
 **--unknown-events** *warn|error* Skip events that are not in the signature with a warning (default), or reject the timed word. <br />
 **--input-format** *text|jsonl* Read the timed word in the text format (default) or in JSON Lines. *jsonl* requires **-n**. <br />
+**--output-format** *text|jsonl* Print the result in the text format (default) or in JSON Lines. *jsonl* requires **-n**. <br />
 **-V**, **--version** Print the version. <br />
 
 Example

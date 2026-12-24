@@ -120,6 +120,32 @@ assert_example_output() {
     rm -f "$SPEC" "$SPEC.out"
 }
 
+@test "JSON Lines" {
+    DIR=$(mktemp -d)
+    # In the timed word, the value is after the id, whereas the order is different in JSON
+    printf 'var { who: string; limit: number; }\nsignature update { id: string; value: number; }\nupdate(i, v | i == who | limit := v); within (< 3) { update(i, v | i == who && v > limit) }\n' > "$DIR/spec.symon"
+    printf 'update x 100 1\nupdate x 200.5 2.5\nupdate y 150 8\n' > "$DIR/word"
+    printf '%s\n' '{"time": 1, "value": 100, "id": "x", "event": "update", "other": [{"id": 1}]}' \
+        '{"time": 2.5, "value": 200.5, "id": "x", "event": "update"}' \
+        '{"time": 8, "value": 150, "id": "y", "event": "update"}' > "$DIR/word.jsonl"
+    for mode in -b -d -p; do
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/spec.symon" -i "$DIR/word" > "$DIR/text"
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/spec.symon" -i "$DIR/word.jsonl" --input-format jsonl > "$DIR/jsonl"
+        [ -s "$DIR/text" ]
+        diff "$DIR/text" "$DIR/jsonl"
+        run "${BUILD_DIR}/symon" $mode -nf "$DIR/spec.symon" -i "$DIR/word.jsonl" --input-format jsonl --output-format jsonl
+        [ "$status" -eq 0 ]
+        [ "$output" = '{"time": 2.5, "index": 1, "values": {"who": "x", "limit": 100}, "constraints": []}' ]
+    done
+    rm -rf "$DIR"
+}
+
+@test "JSON Lines requires the new syntax" {
+    run "${BUILD_DIR}/symon" -f spec -s signature --output-format jsonl
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"jsonl is available only with --new"* ]]
+}
+
 @test "version" {
     run "${BUILD_DIR}/symon" -V
     [ "$status" -eq 0 ]
