@@ -961,6 +961,15 @@ happens before it:</p>
 </tbody>
 </table>
 <p>Use parentheses when mixing operators if the intended grouping is not obvious.</p>
+<p>In <code>e1 &amp;&amp; e2</code>, both expressions must match the same events. <code>unobservable</code> in one of
+the expressions does not need a counterpart in the other. Therefore, one of them can
+finish earlier than the other, and the match is at the later time. For example,
+<code>within (= 2) { a(); unobservable( | | x := x) } &amp;&amp; a()</code> matches at time 2 if <code>a</code> is at
+time 1.</p>
+<p>The global variables are shared: for each event, the guards of both
+expressions are evaluated first, and then the updates of <code>e1</code> and <code>e2</code> are executed
+in this order. Therefore, <code>e &amp;&amp; e</code> can differ from <code>e</code> if <code>e</code> updates variables. For
+example, <code>x := x + 1</code> in <code>e</code> is executed twice for each event.</p>
 <h2 id="repetition-and-optional-expressions">Repetition and optional expressions</h2>
 <p>SyMon supports postfix operators and equivalent block forms:</p>
 <table>

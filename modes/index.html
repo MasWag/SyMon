@@ -979,6 +979,11 @@ expression needs to wait without consuming a visible event:</p>
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    unobservable( | | saved := saved )
 </span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>}
 </span></code></pre></div>
+<p>In the Boolean and data-parametric modes, <code>unobservable</code> is taken immediately
+unless its time is given by <code>=</code>, such as in <code>within (= 2)</code>. A lower bound without <code>=</code>,
+such as <code>within (&gt;= 2) { unobservable() }</code>, is supported only in the parametric mode.
+In a conjunction, this is after any transition of the conjunction, including
+<code>unobservable</code> in the other expression.</p>
 <p>Developer note: internally, SyMon represents unobservable transitions with
 action id <code>127</code>.</p>
 <p>See also <a href="../syntax/examples/">Syntax examples</a> for complete small
