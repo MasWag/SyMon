@@ -93,6 +93,39 @@ assert_example_output() {
     assert_example_output "-dnf" "${EXAMPLE_DIR}/decimal_inputs.symon"
 }
 
+@test "any is the disjunction of all the signatures" {
+    DIR=$(mktemp -d)
+    HEADER='signature a { s: string; } signature b { n: number; } signature c { }'
+    printf 'a\tfoo\t1\nb\t3\t2\nc\t4\na\tbar\t4\nb\t2\t7\n' > "$DIR/word"
+    printf '%s\nany*; within (<= 3) { any; b(n) }\n' "$HEADER" > "$DIR/any.symon"
+    printf '%s\nexpr all { a(s) || b(n) || c() }\nall*; within (<= 3) { all; b(n) }\n' "$HEADER" > "$DIR/all.symon"
+    for mode in -b -d -p; do
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" -i "$DIR/word" > "$DIR/any.out"
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/all.symon" -i "$DIR/word" > "$DIR/all.out"
+        [ "$(grep -o '@' "$DIR/any.out" | wc -l)" -eq 2 ]
+        diff "$DIR/any.out" "$DIR/all.out"
+    done
+    rm -rf "$DIR"
+}
+
+@test "any does not match unobservable transitions" {
+    # One of the action IDs is reserved for unobservable transitions
+    DIR=$(mktemp -d)
+    for size in 127 128 129; do
+        for i in $(seq 0 $((size - 1))); do
+            echo "signature ev$i { }"
+        done > "$DIR/signatures"
+        (cat "$DIR/signatures"; echo 'any') > "$DIR/any.symon"
+        (cat "$DIR/signatures"; echo 'any*; ev0()') > "$DIR/star.symon"
+        for mode in -b -d -p; do
+            [ -z "$("${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" < /dev/null)" ]
+            [ "$("${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" <<< "ev$((size - 1)) 1" | grep -o '@' | wc -l)" -eq 1 ]
+            [ "$("${BUILD_DIR}/symon" $mode -nf "$DIR/star.symon" <<< $'ev127 1\nev0 2' 2> /dev/null | grep -o '@' | wc -l)" -eq 1 ]
+        done
+    done
+    rm -rf "$DIR"
+}
+
 @test "malformed timed word" {
     SPEC="${EXAMPLE_DIR}/copy/copy.symon"
     run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'update x 100 1\nupdate y 2'

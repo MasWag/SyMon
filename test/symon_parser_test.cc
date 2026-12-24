@@ -981,6 +981,57 @@ BOOST_AUTO_TEST_SUITE(SymonParserTests)
             BOOST_CHECK_EQUAL(automaton.states[2]->next[1].front().guard.front().c, 5);
         }
 
+        BOOST_AUTO_TEST_CASE(any_event) {
+            SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
+            const std::string content = "signature foo {id: string;} signature bar {value: number;} any";
+            parser.parse(content);
+            auto automaton = parser.getAutomaton();
+            BOOST_REQUIRE_EQUAL(automaton.states.size(), 2);
+            BOOST_REQUIRE_EQUAL(automaton.initialStates.size(), 1);
+            // There is an unconstrained transition to the final state for each signature.
+            BOOST_REQUIRE_EQUAL(automaton.states[0]->next.size(), 2);
+            for (const std::size_t id: {0, 1}) {
+                BOOST_REQUIRE_EQUAL(automaton.states[0]->next[id].size(), 1);
+                const auto &transition = automaton.states[0]->next[id].front();
+                BOOST_CHECK_EQUAL(transition.target.lock().get(), automaton.states[1].get());
+                BOOST_CHECK_EQUAL(transition.stringConstraints.size(), 0);
+                BOOST_CHECK_EQUAL(transition.numConstraints.size(), 0);
+            }
+            BOOST_TEST(automaton.states[1]->isMatch);
+        }
+
+        BOOST_AUTO_TEST_CASE(reserved_action_id) {
+            // The ID for unobservable transitions must not be assigned to any signature
+            constexpr std::size_t size = 130;
+            std::string declarations;
+            std::string ignored;
+            for (std::size_t i = 0; i < size; ++i) {
+                declarations += "signature ev" + std::to_string(i) + " {} ";
+                ignored += (i > 0 ? ", ev" : "ev") + std::to_string(i);
+            }
+            SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
+            parser.parse(declarations + "any; ignore " + ignored + " { ev127() }");
+            const Signature signature = parser.makeSignature();
+            const auto automaton = parser.getAutomaton();
+            BOOST_REQUIRE_EQUAL(automaton.initialStates.size(), 1);
+            const auto &anyTransitions = automaton.initialStates.front()->next;
+            BOOST_CHECK_EQUAL(anyTransitions.size(), size);
+            for (std::size_t i = 0; i < size; ++i) {
+                const Action id = signature.getId("ev" + std::to_string(i));
+                BOOST_CHECK_NE(id, unobservableActionID);
+                BOOST_CHECK_EQUAL(anyTransitions.count(id), 1);
+            }
+            for (const auto &state: automaton.states) {
+                BOOST_CHECK_EQUAL(state->next.count(unobservableActionID), 0);
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE(any_is_reserved) {
+            SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
+            const std::string content = "signature foo {} expr any {foo()} any";
+            BOOST_CHECK_THROW(parser.parse(content), std::runtime_error);
+        }
+
     BOOST_AUTO_TEST_SUITE_END() // NonSymbolicTests
 
     BOOST_AUTO_TEST_SUITE(Parametric)

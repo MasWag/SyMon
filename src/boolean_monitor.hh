@@ -3,6 +3,7 @@
 //(setq flycheck-clang-language-standard "c++17")
 
 #include "automaton.hh"
+#include "common_types.hh"
 #include "non_symbolic_update.hh"
 #include "observer.hh"
 #include "subject.hh"
@@ -20,7 +21,6 @@ namespace NonSymbolic {
   template <typename Number>
   class BooleanMonitor : public SingleSubject<BooleanMonitorResult<Number>>, public Observer<TimedWordEvent<Number>> {
   public:
-    static const constexpr std::size_t unobservableActionID = 127;
     BooleanMonitor(const NonParametricTA<Number> &automaton) : automaton(automaton) {
       configurations.clear();
       // configurations.reserve(automaton.initialStates.size());
