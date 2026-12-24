@@ -97,13 +97,14 @@ assert_example_output() {
     SPEC="${EXAMPLE_DIR}/copy/copy.symon"
     run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'update x 100 1\nupdate y 2'
     [ "$status" -eq 1 ]
-    [[ "$output" == *"line 2: event update must have"* ]]
+    [[ "$output" == *"Error: stdin: line 2: event update must have"* ]]
 }
 
 @test "unknown events" {
     SPEC="${EXAMPLE_DIR}/copy/copy.symon"
     run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'foo 1'
     [ "$status" -eq 0 ]
+    [ "$output" = "Undefined action: foo" ]
     run "${BUILD_DIR}/symon" -nf "$SPEC" --unknown-events error <<< $'foo 1'
     [ "$status" -eq 1 ]
     [[ "$output" == *"line 1: undefined event foo"* ]]

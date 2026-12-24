@@ -108,7 +108,7 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
     timedWordSubject.parseAndSubjectAll();
   } catch (const TimedWordParseError &e) {
     std::cout.flush();
-    std::cerr << "Error: " << timedWordFileName << ": " << e.what() << std::endl;
+    std::cerr << "Error: " << timedWordFileName.c_str() << ": " << e.what() << std::endl;
     return 1;
   }
   return 0;

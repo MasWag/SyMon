@@ -156,7 +156,7 @@ public:
         if (unknownEvents == UnknownEventPolicy::ERROR) {
           throw TimedWordParseError(lineNumber, "undefined event " + action);
         }
-        std::cerr << "Undefined action: " << action << std::endl;
+        std::cerr << "Undefined action: " << action.c_str() << std::endl;
         continue;
       }
       const std::size_t stringSize = sig.getStringSize(action);
