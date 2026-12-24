@@ -2,6 +2,7 @@
 #include "../test/fixture/copy_automaton_fixture.hh"
 #include "../test/fixture/non_integer_timestamp_fixture.hh"
 #include "../test/fixture/epsilon_transition_automaton_fixture.hh"
+#include "automata_operation.hh"
 #include "automaton.hh"
 #include "timed_word_parser.hh"
 #include <boost/mpl/list.hpp>
@@ -187,3 +188,77 @@ namespace DoubleTest {
     }
   BOOST_AUTO_TEST_SUITE_END()
 }
+
+BOOST_AUTO_TEST_SUITE(BooleanMonitorConjunctionTest)
+
+using TA = NonParametricTA<int>;
+using TAState = NonParametricTAState<int>;
+
+// An unobservable action without timing constraints
+static constexpr Action immediate = -1;
+
+// Make an automaton for the given sequence of actions, where each unobservableActionID takes one time unit
+static TA makeSequence(const std::vector<Action> &actions) {
+  TA automaton;
+  automaton.clockVariableSize = 1;
+  automaton.states.push_back(std::make_shared<TAState>(actions.empty()));
+  automaton.initialStates = {automaton.states.front()};
+  for (std::size_t i = 0; i < actions.size(); ++i) {
+    automaton.states.push_back(std::make_shared<TAState>(i + 1 == actions.size()));
+    std::vector<TimingConstraint> guard;
+    if (actions[i] == unobservableActionID) {
+      guard.push_back(ConstraintMaker(0) == 1);
+    }
+    const Action action = actions[i] == immediate ? unobservableActionID : actions[i];
+    automaton.states[i]->next[action].push_back({{}, {}, {}, {0}, guard, automaton.states[i + 1]});
+  }
+  return automaton;
+}
+
+// Return the timestamps of the matches of the conjunction for the events of action 0 at 1 and 3
+static std::vector<double> matches(const std::vector<Action> &left, const std::vector<Action> &right) {
+  auto observer = std::make_shared<DummyBooleanMonitorObserver<int>>();
+  {
+    NonSymbolic::BooleanMonitor<int> monitor(conjunction(makeSequence(left), makeSequence(right)));
+    monitor.addObserver(observer);
+    monitor.notify({0, {}, {}, 1});
+    monitor.notify({0, {}, {}, 3});
+  }
+  std::vector<double> timestamps;
+  for (const auto &result: observer->resultVec) {
+    timestamps.push_back(result.timestamp);
+  }
+  return timestamps;
+}
+
+BOOST_AUTO_TEST_CASE(unobservableTransitions)
+{
+  constexpr Action wait = unobservableActionID;
+  const auto check = [](const std::vector<Action> &left, const std::vector<Action> &right,
+                        const std::vector<double> &expected) {
+    const auto result = matches(left, right);
+    BOOST_CHECK_EQUAL_COLLECTIONS(result.begin(), result.end(), expected.begin(), expected.end());
+    const auto swapped = matches(right, left);
+    BOOST_CHECK_EQUAL_COLLECTIONS(swapped.begin(), swapped.end(), expected.begin(), expected.end());
+  };
+  check({wait, 0}, {0}, {1});
+  check({0, wait, wait, 0}, {0, wait, 0}, {3});
+  check({0, wait}, {0, wait}, {2});
+  // The match is when the later one finishes
+  check({0, wait}, {0}, {2});
+  check({0, wait, wait}, {0, wait}, {3});
+}
+
+BOOST_AUTO_TEST_CASE(lowerBoundOfUnobservableTransition)
+{
+  auto automaton = makeSequence({immediate});
+  auto &guard = automaton.states[0]->next[unobservableActionID].front().guard;
+  guard = {ConstraintMaker(0) <= 1};
+  BOOST_CHECK_NO_THROW(NonSymbolic::BooleanMonitor<int>{automaton});
+  guard = {ConstraintMaker(0) >= 1};
+  BOOST_CHECK_THROW(NonSymbolic::BooleanMonitor<int>{automaton}, std::runtime_error);
+  guard = {ConstraintMaker(0) >= 1, ConstraintMaker(0) == 1};
+  BOOST_CHECK_NO_THROW(NonSymbolic::BooleanMonitor<int>{automaton});
+}
+
+BOOST_AUTO_TEST_SUITE_END()

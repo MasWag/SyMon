@@ -3,8 +3,14 @@
 #include "automaton.hh"
 #include "common_types.hh"
 #include "parametric_timing_constraint.hh"
+#include <algorithm>
+#include <boost/unordered_map.hpp>
+#include <memory>
 #include <ostream>
 #include <ppl.hh>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 /*!
  * @brief Compute the disjunction of two timed automata.
@@ -35,6 +41,12 @@ disjunction(TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint,
  * We take the intersection of two timed automata by taking a product of them.
  * @note We assume that the string and number variables and timing parameters are global,
  *       i.e., they are shared between the two automata. In contrast, the clock variables are local to each automaton.
+ * @note For each event, both guards are evaluated first, and then the left and right updates are executed in this order.
+ * @note This is the standard product construction for timed automata with unobservable transitions: both automata move
+ *       together by an observable transition, whereas only one of them moves by an unobservable transition. A state is
+ *       final if both of the states are final. The automata can reach their final states at different times. See, e.g.,
+ *       Definition 2 of Franck Cassez, "The Complexity of Codiagnosability for Discrete Event and Timed Systems"
+ *       (https://arxiv.org/abs/1004.2550).
  *
  * @param[in] left   The first (left-hand) timed automaton.
  * @param[in] right  The second (right-hand) timed automaton.
@@ -45,107 +57,107 @@ TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update>
 conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> &left,
             const TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> &right) {
   using State = AutomatonState<StringConstraint, NumberConstraint, TimingConstraint, Update>;
+  using Transition = AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update>;
   using StatePtr = std::shared_ptr<State>;
   // Create a new automaton for the intersection
   TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> result;
   result.clockVariableSize = left.clockVariableSize + right.clockVariableSize;
   result.stringVariableSize = std::max(left.stringVariableSize, right.stringVariableSize);
   result.numberVariableSize = std::max(left.numberVariableSize, right.numberVariableSize);
-  result.states.reserve(left.states.size() * right.states.size());
+  if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+    result.parameterSize = left.parameterSize;
+  }
   result.initialStates.reserve(left.initialStates.size() * right.initialStates.size());
+
   // Create a map to hold the states of the product automaton
   std::unordered_map<State *, std::pair<StatePtr, StatePtr>> stateMap;
   boost::unordered_map<std::pair<State *, State *>, StatePtr> reverseStateMap;
   std::vector<StatePtr> waitingStates;
   waitingStates.reserve(left.states.size() * right.states.size());
+  // Return the state of the product automaton. We create it if it does not exist
+  const auto getState = [&](const StatePtr &leftState, const StatePtr &rightState) {
+    auto &state = reverseStateMap[std::make_pair(leftState.get(), rightState.get())];
+    if (!state) {
+      state = std::make_shared<State>(leftState->isMatch && rightState->isMatch);
+      stateMap[state.get()] = {leftState, rightState};
+      // The transitions do not own their targets
+      result.states.push_back(state);
+      waitingStates.push_back(state);
+    }
+    return state;
+  };
+
+  // Adjust the guard of each automaton to the clock variables of the product automaton
+  const auto liftGuard = [&](const TimingConstraint &guard, bool isLeft) {
+    if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+      if (isLeft) {
+        return adjustDimension(guard, result.parameterSize + result.clockVariableSize);
+      }
+      return shift(adjustDimension(guard, result.parameterSize + right.clockVariableSize), left.clockVariableSize,
+                   result.parameterSize);
+    } else {
+      return isLeft ? guard : shift(guard, left.clockVariableSize);
+    }
+  };
+  // Append the clock variables reset by a transition of one of the automata
+  const auto appendResetVars = [&](std::vector<VariableID> &resetVars, const Transition &transition, bool isLeft) {
+    for (const VariableID var: transition.resetVars) {
+      resetVars.push_back(isLeft ? var : var + left.clockVariableSize);
+    }
+  };
+  const auto append = [](auto &to, const auto &from) { to.insert(to.end(), from.begin(), from.end()); };
+
   // Create the initial states of the product automaton
   for (const auto &leftInitial: left.initialStates) {
     for (const auto &rightInitial: right.initialStates) {
-      auto newState = std::make_shared<State>(leftInitial->isMatch && rightInitial->isMatch);
-      stateMap[newState.get()] = {leftInitial, rightInitial};
-      reverseStateMap[std::make_pair(leftInitial.get(), rightInitial.get())] = newState;
-      result.initialStates.push_back(newState);
-      waitingStates.push_back(newState);
+      result.initialStates.push_back(getState(leftInitial, rightInitial));
     }
   }
 
   // Process the waiting states
   while (!waitingStates.empty()) {
-    auto currentState = waitingStates.back();
+    const auto currentState = waitingStates.back();
     waitingStates.pop_back();
-    auto &[leftState, rightState] = stateMap[currentState.get()];
+    const auto [leftState, rightState] = stateMap.at(currentState.get());
 
-    // Create transitions for the product automaton
+    // For the observable actions, both automata move together
     for (const auto &[label, leftTransitions]: leftState->next) {
+      const auto it = rightState->next.find(label);
+      if (label == unobservableActionID || it == rightState->next.end()) {
+        continue;
+      }
       for (const auto &leftTransition: leftTransitions) {
-        auto it = rightState->next.find(label);
-        if (it == rightState->next.end()) {
-          continue;
-        }
         for (const auto &rightTransition: it->second) {
-          // Create a new transition in the product automaton
-          std::vector<StringConstraint> stringConstraints;
-          stringConstraints.reserve(leftTransition.stringConstraints.size() + rightTransition.stringConstraints.size());
-          std::copy(leftTransition.stringConstraints.begin(), leftTransition.stringConstraints.end(),
-                    std::back_inserter(stringConstraints));
-          std::copy(rightTransition.stringConstraints.begin(), rightTransition.stringConstraints.end(),
-                    std::back_inserter(stringConstraints));
-
-          std::vector<NumberConstraint> numConstraints;
-          numConstraints.reserve(leftTransition.numConstraints.size() + rightTransition.numConstraints.size());
-          std::copy(leftTransition.numConstraints.begin(), leftTransition.numConstraints.end(),
-                    std::back_inserter(numConstraints));
-          std::copy(rightTransition.numConstraints.begin(), rightTransition.numConstraints.end(),
-                    std::back_inserter(numConstraints));
-
-          Update update;
-          update.stringUpdate.reserve(leftTransition.update.stringUpdate.size() +
-                                      rightTransition.update.stringUpdate.size());
-          std::copy(leftTransition.update.stringUpdate.begin(), leftTransition.update.stringUpdate.end(),
-                    std::back_inserter(update.stringUpdate));
-          std::copy(rightTransition.update.stringUpdate.begin(), rightTransition.update.stringUpdate.end(),
-                    std::back_inserter(update.stringUpdate));
-
-          update.numberUpdate.reserve(leftTransition.update.numberUpdate.size() +
-                                      rightTransition.update.numberUpdate.size());
-          std::copy(leftTransition.update.numberUpdate.begin(), leftTransition.update.numberUpdate.end(),
-                    std::back_inserter(update.numberUpdate));
-          std::copy(rightTransition.update.numberUpdate.begin(), rightTransition.update.numberUpdate.end(),
-                    std::back_inserter(update.numberUpdate));
-
-          // Reset variables are combined from both transitions
-          std::vector<VariableID> resetVars;
-          resetVars.reserve(leftTransition.resetVars.size() + rightTransition.resetVars.size());
-          std::copy(leftTransition.resetVars.begin(), leftTransition.resetVars.end(), std::back_inserter(resetVars));
-          for (const auto &var: rightTransition.resetVars) {
-            // Adjust the variable ID for the right automaton
-            resetVars.push_back(var + left.clockVariableSize);
-          }
-
-          // Create the guard for the transition
-          TimingConstraint guard = leftTransition.guard && shift(rightTransition.guard, left.clockVariableSize);
-
-          // Check if the target state already exists
-          auto it2 = reverseStateMap.find(
-              std::make_pair(leftTransition.target.lock().get(), rightTransition.target.lock().get()));
-          if (it2 != reverseStateMap.end()) {
-            // If it exists, add the transition to the existing state
-            currentState->next[label].push_back({std::move(stringConstraints), std::move(numConstraints),
-                                                 std::move(update), std::move(resetVars), std::move(guard),
-                                                 it2->second});
-          } else {
-            // If it does not exist, create a new state
-            auto newTargetState = std::make_shared<State>(leftTransition.target.lock()->isMatch &&
-                                                          rightTransition.target.lock()->isMatch);
-            stateMap[newTargetState.get()] = {leftTransition.target.lock(), rightTransition.target.lock()};
-            reverseStateMap[std::make_pair(leftTransition.target.lock().get(), rightTransition.target.lock().get())] =
-                newTargetState;
-            currentState->next[label].push_back({std::move(stringConstraints), std::move(numConstraints),
-                                                 std::move(update), std::move(resetVars), std::move(guard),
-                                                 newTargetState});
-            waitingStates.push_back(newTargetState);
-          }
+          Transition transition = leftTransition;
+          append(transition.stringConstraints, rightTransition.stringConstraints);
+          append(transition.numConstraints, rightTransition.numConstraints);
+          append(transition.update.stringUpdate, rightTransition.update.stringUpdate);
+          append(transition.update.numberUpdate, rightTransition.update.numberUpdate);
+          transition.resetVars.clear();
+          appendResetVars(transition.resetVars, leftTransition, true);
+          appendResetVars(transition.resetVars, rightTransition, false);
+          transition.guard = liftGuard(leftTransition.guard, true) && liftGuard(rightTransition.guard, false);
+          transition.target = getState(leftTransition.target.lock(), rightTransition.target.lock());
+          currentState->next[label].push_back(std::move(transition));
         }
+      }
+    }
+
+    // For the unobservable action, only one of the automata moves
+    for (const bool isLeft: {true, false}) {
+      const auto &movingState = isLeft ? leftState : rightState;
+      const auto it = movingState->next.find(unobservableActionID);
+      if (it == movingState->next.end()) {
+        continue;
+      }
+      for (const auto &original: it->second) {
+        Transition transition = original;
+        transition.resetVars.clear();
+        appendResetVars(transition.resetVars, original, isLeft);
+        transition.guard = liftGuard(original.guard, isLeft);
+        const auto target = original.target.lock();
+        transition.target = isLeft ? getState(target, rightState) : getState(leftState, target);
+        currentState->next[unobservableActionID].push_back(std::move(transition));
       }
     }
   }

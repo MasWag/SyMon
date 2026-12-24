@@ -97,7 +97,10 @@ public:
                                     Parma_Polyhedra_Library::Linear_Expression(0));
             }
             transition.update.execute(nextSEnv, nextNEnv);
-            nextConfigurations.insert({transition.target.lock(), nextCVal, nextSEnv, nextNEnv});
+            // The same configuration can be reached by different orders of transitions
+            if (!nextConfigurations.insert({transition.target.lock(), nextCVal, nextSEnv, nextNEnv}).second) {
+              continue;
+            }
             nextCVal.remove_higher_space_dimensions(automaton.parameterSize + automaton.clockVariableSize);
             if (transition.target.lock()->isMatch) {
               notifyObservers({index, absTime, nextNEnv, nextSEnv, nextCVal});
@@ -169,7 +172,10 @@ public:
                                     Parma_Polyhedra_Library::Linear_Expression(0));
             }
             transition.update.execute(nextSEnv, nextNEnv);
-            nextConfigurations.insert({transition.target.lock(), nextCVal, nextSEnv, nextNEnv});
+            // The same configuration can be reached by different orders of transitions
+            if (!nextConfigurations.insert({transition.target.lock(), nextCVal, nextSEnv, nextNEnv}).second) {
+              continue;
+            }
             if (transition.target.lock()->isMatch) {
               auto tmpNCV = nextCVal;
               tmpNCV.remove_higher_space_dimensions(automaton.parameterSize + automaton.clockVariableSize);

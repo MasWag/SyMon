@@ -29,6 +29,7 @@ class DataParametricMonitor : public SingleSubject<DataParametricMonitorResult>,
                               public Observer<TimedWordEvent<PPLRational>> {
 public:
   explicit DataParametricMonitor(const DataParametricTA &automaton) : automaton(automaton) {
+    checkUnobservableTransitions(automaton);
     configurations.clear();
     // configurations.reserve(automaton.initialStates.size());
     std::vector<double> initCVal(automaton.clockVariableSize);
@@ -175,8 +176,11 @@ private:
             }
             auto nextState = transition.target.lock();
             transition.update.execute(nextSEnv, nextNEnv);
+            // The same configuration can be reached by different orders of transitions
+            if (!returnConfigurations.insert({nextState, nextCVal, nextSEnv, nextNEnv, absTime}).second) {
+              continue;
+            }
             nextConfigurations.insert({nextState, nextCVal, nextSEnv, nextNEnv, absTime});
-            returnConfigurations.insert({nextState, nextCVal, nextSEnv, nextNEnv, absTime});
             if (nextState->isMatch) {
               this->notifyObservers({index, absTime, nextNEnv, nextSEnv});
             }

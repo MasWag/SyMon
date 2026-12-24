@@ -24,13 +24,32 @@ static bool eval(ParametricTimingValuation &cval, const ParametricTimingConstrai
 /**
  * @brief Shift the clock variable id of the guard by a given width.
  *
+ * The dimensions of the guard are the timing parameters followed by the clock variables. The timing parameters are not
+ * shifted.
+ *
  * @param guard the guard to shift
  * @param width the width to shift the clock variable id
+ * @param parameterSize the number of the timing parameters
  * @return a new ParametricTimingConstraint with the clock variable shifted
  */
-static ParametricTimingConstraint shift(const ParametricTimingConstraint &guard, const std::size_t width) {
-  auto result = Parma_Polyhedra_Library::NNC_Polyhedron(width, Parma_Polyhedra_Library::UNIVERSE);
-  result.concatenate_assign(guard);
+static ParametricTimingConstraint shift(const ParametricTimingConstraint &guard, const std::size_t width,
+                                        const std::size_t parameterSize = 0) {
+  const std::size_t dimension = guard.space_dimension();
+  assert(parameterSize <= dimension);
+  auto result = guard;
+  result.add_space_dimensions_and_embed(width);
+  // Move the new dimensions to the position after the timing parameters
+  Parma_Polyhedra_Library::Partial_Function permutation;
+  for (std::size_t i = 0; i < parameterSize; ++i) {
+    permutation.insert(i, i);
+  }
+  for (std::size_t i = parameterSize; i < dimension; ++i) {
+    permutation.insert(i, i + width);
+  }
+  for (std::size_t i = 0; i < width; ++i) {
+    permutation.insert(dimension + i, parameterSize + i);
+  }
+  result.map_space_dimensions(permutation);
   return result;
 }
 

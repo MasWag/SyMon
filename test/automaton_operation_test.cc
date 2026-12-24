@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <boost/test/unit_test.hpp>
 
 #include "fixture/copy_automaton_fixture.hh"
@@ -230,6 +231,29 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
 
             // Check that the initial state has transitions
             BOOST_CHECK(!result.initialStates[0]->next.empty());
+
+            // Check that the automaton owns all the states
+            const auto isOwned = [&result](const auto &state) {
+                return std::find(result.states.begin(), result.states.end(), state) != result.states.end();
+            };
+            BOOST_CHECK(isOwned(result.initialStates[0]));
+            for (const auto &state: result.states) {
+                for (const auto &[label, transitions]: state->next) {
+                    for (const auto &transition: transitions) {
+                        BOOST_REQUIRE(!transition.target.expired());
+                        BOOST_CHECK(isOwned(transition.target.lock()));
+                    }
+                }
+            }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::TimeRestrictionFixture) {
@@ -613,6 +637,29 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
 
             // Check that the initial state has transitions
             BOOST_CHECK(!result.initialStates[0]->next.empty());
+
+            // Check that the automaton owns all the states
+            const auto isOwned = [&result](const auto &state) {
+                return std::find(result.states.begin(), result.states.end(), state) != result.states.end();
+            };
+            BOOST_CHECK(isOwned(result.initialStates[0]));
+            for (const auto &state: result.states) {
+                for (const auto &[label, transitions]: state->next) {
+                    for (const auto &transition: transitions) {
+                        BOOST_REQUIRE(!transition.target.expired());
+                        BOOST_CHECK(isOwned(transition.target.lock()));
+                    }
+                }
+            }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::NonParametric::DataParametricTimeRestrictionFixture) {
@@ -998,6 +1045,29 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
 
             // Check that the initial state has transitions
             BOOST_CHECK(!result.initialStates[0]->next.empty());
+
+            // Check that the automaton owns all the states
+            const auto isOwned = [&result](const auto &state) {
+                return std::find(result.states.begin(), result.states.end(), state) != result.states.end();
+            };
+            BOOST_CHECK(isOwned(result.initialStates[0]));
+            for (const auto &state: result.states) {
+                for (const auto &[label, transitions]: state->next) {
+                    for (const auto &transition: transitions) {
+                        BOOST_REQUIRE(!transition.target.expired());
+                        BOOST_CHECK(isOwned(transition.target.lock()));
+                    }
+                }
+            }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::NonParametric::ParametricTimeRestrictionFixture) {

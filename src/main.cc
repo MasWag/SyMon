@@ -96,7 +96,13 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
   }
 
   // construct Monitor and Printer
-  const auto monitor = std::make_shared<Monitor>(TA);
+  std::shared_ptr<Monitor> monitor;
+  try {
+    monitor = std::make_shared<Monitor>(TA);
+  } catch (const std::runtime_error &e) {
+    std::cerr << "Error: " << timedAutomatonFileName.c_str() << ": " << e.what() << std::endl;
+    return 1;
+  }
   std::shared_ptr<Observer<typename Monitor::Data>> printer;
   if (options.outputFormat == Format::JSONL) {
     try {
