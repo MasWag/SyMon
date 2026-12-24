@@ -1,4 +1,5 @@
 #include <boost/test/unit_test.hpp>
+#include <limits>
 #include <sstream>
 #include "../src/jsonl_printer.hh"
 
@@ -22,6 +23,40 @@ BOOST_AUTO_TEST_CASE(numbers)
   BOOST_CHECK_EQUAL(jsonl::toJson(PPLRational(5, 4)), "1.25");
   BOOST_CHECK_EQUAL(jsonl::toJson(PPLRational(0, 4)), "0");
   BOOST_CHECK_EQUAL(jsonl::toJson(PPLRational(-1, 6)), "\"-1/6\"");
+}
+
+BOOST_AUTO_TEST_CASE(nonFiniteNumbers)
+{
+  constexpr double infinity = std::numeric_limits<double>::infinity();
+  BOOST_CHECK_EQUAL(jsonl::toJson(infinity), "\"inf\"");
+  BOOST_CHECK_EQUAL(jsonl::toJson(-infinity), "\"-inf\"");
+  BOOST_CHECK_EQUAL(jsonl::toJson(infinity - infinity), "\"nan\"");
+}
+
+BOOST_AUTO_TEST_CASE(invalidUtf8)
+{
+  const std::string replacement = "\xEF\xBF\xBD";
+  // Valid characters of each length, including the boundaries
+  for (const std::string text: {"a", "\xC2\x80", "\xE0\xA0\x80", "\xED\x9F\xBF", "\xEF\xBF\xBF", "\xF0\x90\x80\x80",
+                                "\xF4\x8F\xBF\xBF"}) {
+    BOOST_CHECK_EQUAL(jsonl::toJson(text), "\"" + text + "\"");
+  }
+  BOOST_CHECK_EQUAL(jsonl::toJson(std::string("a\xFF" "b")), "\"a" + replacement + "b\"");
+  // Truncated, overlong, surrogate, and too large
+  BOOST_CHECK_EQUAL(jsonl::toJson(std::string("\xE3\x81")), "\"" + replacement + replacement + "\"");
+  BOOST_CHECK_EQUAL(jsonl::toJson(std::string("\xC0\x80")), "\"" + replacement + replacement + "\"");
+  BOOST_CHECK_EQUAL(jsonl::toJson(std::string("\xED\xA0\x80")), "\"" + replacement + replacement + replacement + "\"");
+  BOOST_CHECK_EQUAL(jsonl::toJson(std::string("\xF4\x90\x80\x80")),
+                    "\"" + replacement + replacement + replacement + replacement + "\"");
+}
+
+BOOST_AUTO_TEST_CASE(duplicatedNames)
+{
+  using Printer = JsonlPrinter<ParametricMonitorResult>;
+  BOOST_CHECK_NO_THROW((Printer{std::cout, {{"s"}, {"x"}, {"p"}}}));
+  BOOST_CHECK_THROW((Printer{std::cout, {{}, {"x"}, {"x"}}}), std::runtime_error);
+  BOOST_CHECK_THROW((Printer{std::cout, {{"x"}, {"x"}, {}}}), std::runtime_error);
+  BOOST_CHECK_THROW((Printer{std::cout, {{}, {"x", "x"}, {}}}), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(boolean)

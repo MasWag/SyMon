@@ -177,6 +177,53 @@ assert_example_output() {
     done
 }
 
+@test "JSON Lines: non-finite numbers" {
+    run "${BUILD_DIR}/symon" -bnf "${EXAMPLE_DIR}/decimal_inputs.symon" --output-format jsonl <<< $'ping 1e308 1\nping 1e308 2'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'"total": "inf"'* ]]
+}
+
+@test "JSON Lines: no matches with an invalid specification" {
+    DIR=$(mktemp -d)
+    # The unobservable transition makes a match without any events
+    EXPR='within (= 2) { unobservable( | | z := z) }'
+    printf 'var { z: number; }\nsignature a { time: number; }\n%s\n' "$EXPR" > "$DIR/reserved.symon"
+    printf 'var { z: number; }\nsignature a { n: number; n: number; }\n%s\n' "$EXPR" > "$DIR/fields.symon"
+    printf 'var { z: number; z: param; }\nsignature a { n: number; }\n%s\n' "$EXPR" > "$DIR/variables.symon"
+    printf 'var { z: number; }\nsignature a { n: number; }\n%s\n' "$EXPR" > "$DIR/valid.symon"
+    for mode in -b -d -p; do
+        [ -n "$("${BUILD_DIR}/symon" $mode -nf "$DIR/valid.symon" --input-format jsonl --output-format jsonl < /dev/null)" ]
+        for name in reserved fields; do
+            run "${BUILD_DIR}/symon" $mode -nf "$DIR/$name.symon" --input-format jsonl --output-format jsonl < /dev/null
+            [ "$status" -eq 1 ]
+            [[ "$output" == "Error: "* ]]
+            [[ "$output" != *'"index"'* ]]
+        done
+        run "${BUILD_DIR}/symon" $mode -nf "$DIR/valid.symon" -i "$DIR/missing"
+        [ "$status" -eq 1 ]
+        [[ "$output" != *"@"* ]]
+    done
+    run "${BUILD_DIR}/symon" -pnf "$DIR/variables.symon" --output-format jsonl < /dev/null
+    [ "$status" -eq 1 ]
+    [ "$output" = "Error: $DIR/variables.symon: the variable name z is declared more than once" ]
+    rm -rf "$DIR"
+}
+
+@test "strings with special characters in mixed formats" {
+    SPEC=$(mktemp)
+    printf 'var { s: string; }\nsignature a { m: string; }\na(m | m == s)\n' > "$SPEC"
+    for mode in -b -d -p; do
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" --input-format jsonl <<< '{"event": "a", "m": "x\ny\u0000z", "time": 1}'
+        [ "$status" -eq 0 ]
+        [ "${#lines[@]}" -eq 1 ]
+        [[ "$output" == *'x0 == x\ny\x00z'* ]]
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" --output-format jsonl <<< $'a x\xffy 1'
+        [ "$status" -eq 0 ]
+        [[ "$output" == *$'"s": "x\xef\xbf\xbdy"'* ]]
+    done
+    rm -f "$SPEC"
+}
+
 @test "JSON Lines requires the new syntax" {
     run "${BUILD_DIR}/symon" -f spec -s signature --output-format jsonl
     [ "$status" -eq 1 ]

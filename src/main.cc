@@ -99,11 +99,15 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
   const auto monitor = std::make_shared<Monitor>(TA);
   std::shared_ptr<Observer<typename Monitor::Data>> printer;
   if (options.outputFormat == Format::JSONL) {
-    printer = std::make_shared<JsonlPrinter<typename Monitor::Data>>(std::cout, variableNames);
+    try {
+      printer = std::make_shared<JsonlPrinter<typename Monitor::Data>>(std::cout, variableNames);
+    } catch (const std::runtime_error &e) {
+      std::cerr << "Error: " << timedAutomatonFileName.c_str() << ": " << e.what() << std::endl;
+      return 1;
+    }
   } else {
     printer = std::make_shared<Printer>();
   }
-  monitor->addObserver(printer);
 
   // construct TimedWordSource
   std::fstream timedWordFileStream;
@@ -132,6 +136,8 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
   // construct TimedWordSubject
   TimedWordSubject<Number, Timestamp> timedWordSubject(std::move(timedWordParser));
   timedWordSubject.addObserver(monitor);
+  // We add the printer after all the validation because the monitor can report matches also in its destructor
+  monitor->addObserver(printer);
 
   // monitor all
   try {

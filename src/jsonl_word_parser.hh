@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 /*!
   @brief Handler of Boost.JSON to read a flat JSON object
@@ -140,17 +141,22 @@ class JsonlWordParser : public TimedWordSource<Number, TimeStamp> {
 public:
   /*!
     @param [in] sig signature with the names of the fields
-    @throw std::runtime_error If the signature has a reserved name
+    @throw std::runtime_error If the signature has a reserved or duplicated name
    */
   JsonlWordParser(std::istream &is, const Signature &sig, UnknownEventPolicy unknownEvents = UnknownEventPolicy::WARN)
       : TimedWordSource<Number, TimeStamp>(is, sig, unknownEvents) {
     for (const std::string &action: sig.getKeys()) {
       const auto &names = sig.getFieldNames(action);
+      std::unordered_set<std::string> used;
       for (const auto *fields: {&names.strings, &names.numbers}) {
         for (const std::string &name: *fields) {
           if (name == "event" || name == "time") {
             throw std::runtime_error("the field name " + name + " in the signature of " + action +
                                      " is reserved in JSON Lines");
+          }
+          if (!used.insert(name).second) {
+            throw std::runtime_error("the field name " + name + " in the signature of " + action +
+                                     " is declared more than once");
           }
         }
       }

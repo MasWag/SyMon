@@ -9,20 +9,77 @@
 
 #include <boost/json/serialize.hpp>
 #include <boost/json/value.hpp>
+#include <cmath>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 /*!
   @brief Conversion of the values in a result to JSON
  */
 namespace jsonl {
+  /*!
+    @brief Return the length of the UTF-8 character at the beginning of the text, or 0 if it is invalid
+   */
+  static inline std::size_t utf8Length(std::string_view text) {
+    const auto byte = [&text](std::size_t i) { return static_cast<unsigned char>(text[i]); };
+    const unsigned char first = byte(0);
+    if (first < 0x80) {
+      return 1;
+    }
+    std::size_t length;
+    // The range of the second byte, to reject overlong encodings, surrogates, and the values beyond U+10FFFF
+    unsigned char low = 0x80, high = 0xBF;
+    if (0xC2 <= first && first <= 0xDF) {
+      length = 2;
+    } else if (0xE0 <= first && first <= 0xEF) {
+      length = 3;
+      low = first == 0xE0 ? 0xA0 : low;
+      high = first == 0xED ? 0x9F : high;
+    } else if (0xF0 <= first && first <= 0xF4) {
+      length = 4;
+      low = first == 0xF0 ? 0x90 : low;
+      high = first == 0xF4 ? 0x8F : high;
+    } else {
+      return 0;
+    }
+    if (text.size() < length || byte(1) < low || high < byte(1)) {
+      return 0;
+    }
+    for (std::size_t i = 2; i < length; ++i) {
+      if (byte(i) < 0x80 || 0xBF < byte(i)) {
+        return 0;
+      }
+    }
+    return length;
+  }
+
+  //! @brief Replace each byte that is not in a valid UTF-8 character with U+FFFD
+  static inline std::string toValidUtf8(const std::string &text) {
+    std::string result;
+    result.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+      const std::size_t length = utf8Length(std::string_view(text).substr(i));
+      if (length == 0) {
+        result += "\xEF\xBF\xBD";
+        ++i;
+      } else {
+        result.append(text, i, length);
+        i += length;
+      }
+    }
+    return result;
+  }
+
   static inline std::string toJson(const std::string &value) {
-    return boost::json::serialize(boost::json::value(boost::json::string_view(value)));
+    return boost::json::serialize(boost::json::value(boost::json::string_view(toValidUtf8(value))));
   }
 
   //! @brief The shortest decimal number that is read as the same value
@@ -88,7 +145,14 @@ namespace jsonl {
     return negative ? "-" + digits : digits;
   }
 
+  //! @brief A number if it is finite, and a string, such as "inf", otherwise because JSON does not have such numbers
   static inline std::string toJson(double value) {
+    if (std::isnan(value)) {
+      return toJson(std::string("nan"));
+    }
+    if (std::isinf(value)) {
+      return toJson(std::string(value < 0 ? "-inf" : "inf"));
+    }
     return toDecimal(value);
   }
 
@@ -155,7 +219,16 @@ namespace jsonl {
  */
 template <typename Result> class JsonlPrinter : public Observer<Result> {
 public:
-  JsonlPrinter(std::ostream &os, VariableNames names) : os(os), names(std::move(names)) {
+  //! @throw std::runtime_error If different variables or parameters have the same name
+  JsonlPrinter(std::ostream &os, VariableNames variableNames) : os(os), names(std::move(variableNames)) {
+    std::unordered_set<std::string> used;
+    for (const auto *list: {&names.strings, &names.numbers, &names.parameters}) {
+      for (const std::string &name: *list) {
+        if (!used.insert(name).second) {
+          throw std::runtime_error("the variable name " + name + " is declared more than once");
+        }
+      }
+    }
   }
   virtual ~JsonlPrinter() = default;
 

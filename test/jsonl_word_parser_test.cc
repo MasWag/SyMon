@@ -90,6 +90,16 @@ BOOST_FIXTURE_TEST_CASE(malformed, JsonlFixture)
                     "line 1: undefined event foo");
 }
 
+BOOST_AUTO_TEST_CASE(duplicatedFieldNames)
+{
+  for (const Signature::FieldNames &names: std::vector<Signature::FieldNames>{{{}, {"n", "n"}}, {{"n"}, {"n"}}}) {
+    Signature sig{{{"a", 0}}, {{"a", names.strings.size()}}, {{"a", names.numbers.size()}}};
+    sig.setFieldNames("a", names);
+    std::stringstream stream;
+    BOOST_CHECK_THROW((JsonlWordParser<double>{stream, sig}), std::runtime_error);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(reservedNames)
 {
   for (const std::string name: {"event", "time"}) {

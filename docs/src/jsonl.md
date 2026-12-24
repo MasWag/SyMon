@@ -41,7 +41,7 @@ With `--input-format jsonl`, an event is given as follows:
 ```
 
 - `event` is the name of the event, and `time` is its timestamp. A `signature`
-  cannot have fields of these names.
+  cannot have fields of these names, or two fields of the same name.
 - The other fields are matched with the `signature` by name. Their order does
   not matter, and fields that are not in the `signature` are ignored.
 - Strings can have white spaces.
@@ -63,10 +63,17 @@ With `--output-format jsonl`, the result for the above input is as follows:
 
 - `time` and `index` are the timestamp and the index of the last event of the
   match.
-- `values` has the variables and timing parameters with a unique value.
+- `values` has the variables and timing parameters with a unique value. They must
+  have different names.
 - `constraints` has the constraints on the other variables and parameters. A
   match requires all of them. A variable in neither `values` nor `constraints`
   can have any value.
 
 In data-parametric and parametric timing modes, numbers are exact. A number that
-is not a finite decimal is a string of a fraction, such as `"1/3"`.
+is not a finite decimal is a string of a fraction, such as `"1/3"`. In Boolean
+mode, a number too large for double precision is the string `"inf"` or `"-inf"`,
+and an undefined number is `"nan"`.
+
+If the timed word is in the text format and a string is not valid UTF-8, the
+invalid bytes are replaced with U+FFFD. Conversely, the text output shows control
+characters in strings with escape sequences, such as `\n` and `\x00`.
