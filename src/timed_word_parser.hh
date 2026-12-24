@@ -2,6 +2,7 @@
 #include "signature.hh"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <istream>
@@ -189,8 +190,7 @@ public:
    */
   bool parse(TimedWordEvent<Number, TimeStamp> &event) {
     std::string line;
-    while (std::getline(is, line)) {
-      ++lineNumber;
+    while (readLine(line)) {
       const std::vector<std::string> fields = split(line);
       if (fields.empty()) {
         continue;
@@ -233,13 +233,26 @@ public:
       hasEvent = true;
       return true;
     }
-    if (is.bad()) {
-      throw TimedWordParseError(lineNumber + 1, "failed to read the timed word");
-    }
     return false;
   }
 
 private:
+  /*!
+    @brief Read the next line, and count it
+
+    @retval false If there are no more lines
+    @throw TimedWordParseError If reading fails. The line can be incomplete in this case.
+   */
+  bool readLine(std::string &line) {
+    ++lineNumber;
+    const bool result = static_cast<bool>(std::getline(is, line));
+    // libc++ handles read errors of the standard input as the end of the input. We have to check them in stdio.
+    if (is.bad() || (&is == &std::cin && std::ferror(stdin))) {
+      throw TimedWordParseError(lineNumber, "failed to read the timed word");
+    }
+    return result;
+  }
+
   static std::vector<std::string> split(const std::string &line) {
     constexpr const char *spaces = " \t\r\v\f";
     std::vector<std::string> fields;
