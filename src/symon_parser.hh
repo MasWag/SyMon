@@ -98,9 +98,9 @@ public:
     std::unordered_map<std::string, std::size_t> idMap;
     std::unordered_map<std::string, std::size_t> stringSizeMap;
     std::unordered_map<std::string, std::size_t> numberSizeMap;
-    std::size_t id = 0;
+    std::size_t index = 0;
     for (const auto &[name, stringVariables, numberVariables]: rawSignatures) {
-      idMap[name] = id++;
+      idMap[name] = visibleActionID(index++);
       stringSizeMap[name] = stringVariables.size();
       numberSizeMap[name] = numberVariables.size();
     }
@@ -143,6 +143,9 @@ public:
         p++;
         const TSNode idNode = nextNonCommentChild(child, p);
         auto id = std::string(content.begin() + ts_node_start_byte(idNode), content.begin() + ts_node_end_byte(idNode));
+        if (id == "any") {
+          throw std::runtime_error(makeErrorMessage("any is reserved for an event of any signature", content, idNode));
+        }
         p++;
         node = nextNonCommentChild(child, p);
         if (std::string(ts_node_type(node)) != "{") {
@@ -176,8 +179,7 @@ public:
       }
       this->expr->states.push_back(newInitialState);
       this->expr->initialStates = {newInitialState};
-      // The magic number 127 is used to represent unobservable transitions
-      newInitialState->next[127] = std::move(newTransitions);
+      newInitialState->next[unobservableActionID] = std::move(newTransitions);
     }
   }
 
@@ -762,7 +764,7 @@ private:
         throw std::runtime_error(
             makeErrorMessage(("Undeclared action: " + identifier).c_str(), content, identifierListNode));
       }
-      actions.emplace_back(std::distance(this->signatures.begin(), it));
+      actions.emplace_back(visibleActionID(std::distance(this->signatures.begin(), it)));
     }
 
     return actions;
@@ -789,6 +791,23 @@ private:
         throw std::runtime_error(makeErrorMessage(("Undeclared expression: " + identifier).c_str(), content, child));
       }
       return it->second.deepCopy();
+    } else if (kind == "any") {
+      // One event of any signature, without constraints or updates
+      Automaton result;
+      this->setGlobalData(result);
+      result.clockVariableSize = 0;
+      result.states.reserve(2);
+      auto initialState = std::make_shared<State>(false);
+      auto finalState = std::make_shared<State>(true);
+      result.states.push_back(initialState);
+      result.states.push_back(finalState);
+      result.initialStates.push_back(initialState);
+      for (std::size_t index = 0; index < this->signatures.size(); ++index) {
+        AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update> transition;
+        transition.target = finalState;
+        initialState->next[visibleActionID(index)] = {std::move(transition)};
+      }
+      return result;
     } else if (kind == "atomic") {
       const TSNode identifierNode = ts_node_child(child, 0);
       if (ts_node_type(identifierNode) != std::string("identifier")) {
@@ -817,14 +836,14 @@ private:
       }
 
       RawSignature *signature = nullptr;
-      std::size_t signatureId = 0;
+      Action actionId = unobservableActionID;
       if (!isUnobservable) {
-        for (auto &sig: this->signatures) {
-          if (sig.name == signatureName) {
-            signature = &sig;
+        for (std::size_t index = 0; index < this->signatures.size(); ++index) {
+          if (this->signatures[index].name == signatureName) {
+            signature = &this->signatures[index];
+            actionId = visibleActionID(index);
             break;
           }
-          signatureId++;
         }
         if (!signature) {
           throw std::runtime_error(
@@ -833,7 +852,6 @@ private:
         this->localStringVariables = &signature->stringVariables;
         this->localNumberVariables = &signature->numberVariables;
       } else {
-        signatureId = 127;
         static std::vector<std::string> emptyStringVars;
         static std::vector<std::string> emptyNumberVars;
         this->localStringVariables = &emptyStringVars;
@@ -929,7 +947,7 @@ private:
         }
       }
       transition.target = finalState;
-      initialState->next[signatureId] = {std::move(transition)};
+      initialState->next[actionId] = {std::move(transition)};
 
       // Clean up the local environment
       this->localStringVariables = nullptr;

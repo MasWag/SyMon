@@ -43,6 +43,7 @@ Expression constructs
 | --- | --- | --- |
 | `event(args)` | atomic action | [Expressions](./syntax/expressions.md) |
 | `event(args | guard | updates)` | guarded action with updates | [Constraints](./syntax/constraints.md) |
+| `any` | one event of any signature | [Expressions](./syntax/expressions.md) |
 | `e1 ; e2` | sequence | [Expressions](./syntax/expressions.md) |
 | `e1 && e2` | conjunction | [Expressions](./syntax/expressions.md) |
 | `e1 || e2` | disjunction | [Expressions](./syntax/expressions.md) |
