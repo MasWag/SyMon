@@ -23,6 +23,7 @@ nav:
       - Examples: syntax/examples.md
       - Common mistakes: syntax/common-mistakes.md
   - Modes: modes.md
+  - JSON Lines: jsonl.md
   - Tools: tools.md
 
 markdown_extensions:

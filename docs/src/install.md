@@ -41,7 +41,7 @@ Building from scratch
 To build SyMon from scratch, you need to install the following dependencies.
 
 - C++ compiler supporting C++17 and the corresponding libraries.
-- Boost (>= 1.67.0)
+- Boost (>= 1.75.0)
 - CMake (>= 3.25)
 - Parma Polyhedra Library
 - Tree Sitter (>= 0.21.1)

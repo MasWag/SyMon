@@ -7,6 +7,8 @@
 
 #include "boolean_monitor.hh"
 #include "data_parametric_monitor.hh"
+#include "jsonl_printer.hh"
+#include "jsonl_word_parser.hh"
 #include "parametric_monitor.hh"
 #include "ppl_rational.hh"
 #include "printer.hh"
@@ -26,21 +28,35 @@ using NonSymbolic::operator<<;
 using std::operator<<;
 using ::operator<<;
 
+//! @brief Format of the timed word and the result
+enum class Format { TEXT, JSONL };
+
+//! @brief Options on the syntax and the formats
+struct ExecuteOptions {
+  //! @brief Use the new syntax of the specification
+  bool useNewSyntax = false;
+  //! @brief What to do with an event that is not in the signature
+  UnknownEventPolicy unknownEvents = UnknownEventPolicy::WARN;
+  Format inputFormat = Format::TEXT;
+  Format outputFormat = Format::TEXT;
+};
+
 /*!
  * @brief Execute the monitoring procedure
  *
  * @param [in] timedAutomatonFileName filename of the timed automaton
  * @param [in] signatureFileName filename of the sugnature
  * @param [in] timedWordFileName filename of the timed word. When it is "stdin", the monitor reads from standard input.
- * @param [in] unknownEvents what to do with an event that is not in the signature
+ * @param [in] options the options on the syntax and the formats
  */
 template <typename TAType, typename BoostTAType, typename Number, typename Timestamp, typename Monitor,
           typename Printer, typename StringConstraint, typename NumberConstraint, typename TimingConstraintType,
           typename UpdateType>
 int execute(const std::string &timedAutomatonFileName, const std::string &signatureFileName,
-            const std::string &timedWordFileName, UnknownEventPolicy unknownEvents, bool useNewSyntax) {
+            const std::string &timedWordFileName, const ExecuteOptions &options) {
   TAType TA;
   Signature signature;
+  VariableNames variableNames;
 
   // Open the automaton file
   std::ifstream taStream(timedAutomatonFileName);
@@ -49,7 +65,7 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
     return 1;
   }
 
-  if (useNewSyntax) {
+  if (options.useNewSyntax) {
     // Use the new syntax parser
     SymonParser<StringConstraint, NumberConstraint, TimingConstraintType, UpdateType> parser;
     try {
@@ -63,6 +79,7 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
     parser.setGlobalData(TA);
 
     signature = parser.makeSignature();
+    variableNames = parser.getVariableNames();
   } else {
     // Use the old syntax parser
     BoostTAType BoostTA;
@@ -78,30 +95,49 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
     signature = Signature(signatureStream);
   }
 
-  // construct BooleanPrinter
-  const auto printer = std::make_shared<Printer>();
-
-  // construct Monitor
+  // construct Monitor and Printer
   const auto monitor = std::make_shared<Monitor>(TA);
-  monitor->addObserver(printer);
-
-  // construct TimedWordParser
-  std::unique_ptr<TimedWordParser<Number, Timestamp>> timedWordParser;
-  std::fstream timedWordFileStream;
-  if (timedWordFileName == "stdin") {
-    timedWordParser = std::make_unique<TimedWordParser<Number, Timestamp>>(std::cin, signature, unknownEvents);
+  std::shared_ptr<Observer<typename Monitor::Data>> printer;
+  if (options.outputFormat == Format::JSONL) {
+    try {
+      printer = std::make_shared<JsonlPrinter<typename Monitor::Data>>(std::cout, variableNames);
+    } catch (const std::runtime_error &e) {
+      std::cerr << "Error: " << timedAutomatonFileName.c_str() << ": " << e.what() << std::endl;
+      return 1;
+    }
   } else {
+    printer = std::make_shared<Printer>();
+  }
+
+  // construct TimedWordSource
+  std::fstream timedWordFileStream;
+  if (timedWordFileName != "stdin") {
     timedWordFileStream.open(timedWordFileName);
     if (timedWordFileStream.fail()) {
       std::cerr << "Error: " << strerror(errno) << " " << timedWordFileName.c_str() << std::endl;
       return 1;
     }
-    timedWordParser = std::make_unique<TimedWordParser<Number, Timestamp>>(timedWordFileStream, signature, unknownEvents);
+  }
+  std::istream &timedWordStream = timedWordFileName == "stdin" ? std::cin : timedWordFileStream;
+  std::unique_ptr<TimedWordSource<Number, Timestamp>> timedWordParser;
+  if (options.inputFormat == Format::JSONL) {
+    try {
+      timedWordParser =
+          std::make_unique<JsonlWordParser<Number, Timestamp>>(timedWordStream, signature, options.unknownEvents);
+    } catch (const std::runtime_error &e) {
+      std::cerr << "Error: " << timedAutomatonFileName.c_str() << ": " << e.what() << std::endl;
+      return 1;
+    }
+  } else {
+    timedWordParser =
+        std::make_unique<TimedWordParser<Number, Timestamp>>(timedWordStream, signature, options.unknownEvents);
   }
 
   // construct TimedWordSubject
   TimedWordSubject<Number, Timestamp> timedWordSubject(std::move(timedWordParser));
   timedWordSubject.addObserver(monitor);
+  // We add the printer after all the validation because the monitor can report matches also in its destructor
+  monitor->addObserver(printer);
 
   // monitor all
   try {
@@ -143,6 +179,8 @@ int main(int argc, char *argv[]) {
   std::string timedWordFileName;
   std::string timedAutomatonFileName;
   std::string unknownEventsName;
+  std::string inputFormatName;
+  std::string outputFormatName;
   visible.add_options()("help,h", "help")("boolean,b", "non-parametric and  boolean mode")("dataparametric,d",
                                                                                            "data-parametric mode")(
       "parametric,p", "parametric mode")("new,n", "use the experimental syntax of SyMon")("version,V", "version")(
@@ -150,7 +188,11 @@ int main(int argc, char *argv[]) {
       "automaton,f", value<std::string>(&timedAutomatonFileName)->default_value(""), "input file of Timed Automaton")(
       "signature,s", value<std::string>(&signatureFileName)->default_value(""), "input file of signature")(
       "unknown-events", value<std::string>(&unknownEventsName)->default_value("warn"),
-      "events not in the signature: skip them with a warning (warn) or reject the timed word (error)");
+      "events not in the signature: skip them with a warning (warn) or reject the timed word (error)")(
+      "input-format", value<std::string>(&inputFormatName)->default_value("text"),
+      "format of Timed Words: text or jsonl (only with --new)")(
+      "output-format", value<std::string>(&outputFormatName)->default_value("text"),
+      "format of the result: text or jsonl (only with --new)");
 
   command_line_parser parser(argc, argv);
   parser.options(visible);
@@ -175,7 +217,20 @@ int main(int argc, char *argv[]) {
   if (unknownEventsName != "warn" && unknownEventsName != "error") {
     die("--unknown-events must be warn or error", 1);
   }
-  const auto unknownEvents = unknownEventsName == "error" ? UnknownEventPolicy::ERROR : UnknownEventPolicy::WARN;
+  for (const auto &name: {inputFormatName, outputFormatName}) {
+    if (name != "text" && name != "jsonl") {
+      die("the input and output formats must be text or jsonl", 1);
+    }
+    if (name == "jsonl" && !vm.count("new")) {
+      // The old syntax does not have the names of the fields and variables
+      die("jsonl is available only with --new", 1);
+    }
+  }
+  ExecuteOptions options;
+  options.useNewSyntax = vm.count("new") > 0;
+  options.unknownEvents = unknownEventsName == "error" ? UnknownEventPolicy::ERROR : UnknownEventPolicy::WARN;
+  options.inputFormat = inputFormatName == "jsonl" ? Format::JSONL : Format::TEXT;
+  options.outputFormat = outputFormatName == "jsonl" ? Format::JSONL : Format::TEXT;
 
   if (vm.count("new")) {
     // Use the new syntax parser
@@ -183,37 +238,37 @@ int main(int argc, char *argv[]) {
       // parametric with new syntax
       return execute<ParametricTA, BoostPTA, PPLRational, PPLRational, ParametricMonitor, ParametricPrinter,
                      Symbolic::StringConstraint, Symbolic::NumberConstraint, ParametricTimingConstraint,
-                     Symbolic::Update>(timedAutomatonFileName, signatureFileName, timedWordFileName, unknownEvents, true);
+                     Symbolic::Update>(timedAutomatonFileName, signatureFileName, timedWordFileName, options);
     } else if (vm.count("dataparametric")) {
       // data parametric with new syntax
       return execute<DataParametricTA, DataParametricBoostTA, PPLRational, double, DataParametricMonitor,
                      DataParametricPrinter, Symbolic::StringConstraint, Symbolic::NumberConstraint,
                      std::vector<TimingConstraint>, Symbolic::Update>(timedAutomatonFileName, signatureFileName,
-                                                                      timedWordFileName, unknownEvents, true);
+                                                                      timedWordFileName, options);
     } else {
       // boolean with new syntax
       return execute<NonParametricTA<Number>, NonParametricBoostTA<Number>, Number, double, BooleanMonitor<Number>,
                      BooleanPrinter<Number>, NonSymbolic::StringConstraint, NonSymbolic::NumberConstraint<Number>,
                      std::vector<TimingConstraint>, NonSymbolic::Update<Number>>(timedAutomatonFileName, signatureFileName,
-                                                                         timedWordFileName, unknownEvents, true);
+                                                                         timedWordFileName, options);
     }
   } else if (vm.count("parametric")) {
     // parametric
     return execute<ParametricTA, BoostPTA, PPLRational, PPLRational, ParametricMonitor, ParametricPrinter,
                    Symbolic::StringConstraint, Symbolic::NumberConstraint, ParametricTimingConstraint,
-                   Symbolic::Update>(timedAutomatonFileName, signatureFileName, timedWordFileName, unknownEvents, false);
+                   Symbolic::Update>(timedAutomatonFileName, signatureFileName, timedWordFileName, options);
   } else if (vm.count("dataparametric")) {
     // data parametric
     return execute<DataParametricTA, DataParametricBoostTA, PPLRational, double, DataParametricMonitor,
                    DataParametricPrinter, Symbolic::StringConstraint, Symbolic::NumberConstraint,
                    std::vector<TimingConstraint>, Symbolic::Update>(timedAutomatonFileName, signatureFileName,
-                                                                    timedWordFileName, unknownEvents, false);
+                                                                    timedWordFileName, options);
   } else {
     // boolean
     return execute<NonParametricTA<Number>, NonParametricBoostTA<Number>, Number, double, BooleanMonitor<Number>,
                    BooleanPrinter<Number>, NonSymbolic::StringConstraint, NonSymbolic::NumberConstraint<Number>,
                    std::vector<TimingConstraint>, NonSymbolic::Update<Number>>(timedAutomatonFileName, signatureFileName,
-                                                                       timedWordFileName, unknownEvents, false);
+                                                                       timedWordFileName, options);
   }
   return 0;
 }

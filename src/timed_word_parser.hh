@@ -172,71 +172,24 @@ template <typename Number> bool parseDecimal(const std::string &text, Number &re
 }
 
 /*!
-  @brief Parser of a timed word
-
-  Each line has one event: the name of the event, its strings, its numbers, and its timestamp, separated by white
-  spaces. Blank lines are skipped.
+  @brief Source of the events in a timed word
  */
-template <typename Number, typename TimeStamp = double> class TimedWordParser {
+template <typename Number, typename TimeStamp = double> class TimedWordSource {
 public:
-  TimedWordParser(std::istream &is, const Signature &sig, UnknownEventPolicy unknownEvents = UnknownEventPolicy::WARN)
-      : is(is), sig(sig), unknownEvents(unknownEvents) {
-  }
+  virtual ~TimedWordSource() = default;
   /*!
-    @brief Parse and return an event with data
-    @retval true If an event is parsed
+    @brief Read an event with data
+    @retval true If an event is read
     @retval false If there are no more events
     @throw TimedWordParseError If the timed word is malformed
    */
-  bool parse(TimedWordEvent<Number, TimeStamp> &event) {
-    std::string line;
-    while (readLine(line)) {
-      const std::vector<std::string> fields = split(line);
-      if (fields.empty()) {
-        continue;
-      }
-      const std::string &action = fields.front();
-      if (!sig.isDefined(action)) {
-        if (unknownEvents == UnknownEventPolicy::ERROR) {
-          throw TimedWordParseError(lineNumber, "undefined event " + action);
-        }
-        std::cerr << "Undefined action: " << action.c_str() << std::endl;
-        continue;
-      }
-      const std::size_t stringSize = sig.getStringSize(action);
-      const std::size_t numberSize = sig.getNumberSize(action);
-      if (fields.size() != stringSize + numberSize + 2) {
-        throw TimedWordParseError(lineNumber, "event " + action + " must have " + std::to_string(stringSize) +
-                                                  " string(s), " + std::to_string(numberSize) +
-                                                  " number(s), and a timestamp, but " +
-                                                  std::to_string(fields.size() - 1) + " field(s) are given");
-      }
-      event.actionId = sig.getId(action);
-      event.strings.assign(fields.begin() + 1, fields.begin() + 1 + stringSize);
-      event.numbers.resize(numberSize);
-      for (std::size_t i = 0; i < numberSize; i++) {
-        const std::string &field = fields[1 + stringSize + i];
-        if (!parseDecimal(field, event.numbers[i])) {
-          throw TimedWordParseError(lineNumber, "invalid number " + field);
-        }
-      }
-      if (!parseDecimal(fields.back(), event.timestamp)) {
-        throw TimedWordParseError(lineNumber, "invalid timestamp " + fields.back());
-      }
-      // We compare the timestamps in decimal because the difference can be lost in double
-      const std::string timestamp = *expandDecimal(fields.back());
-      if (compareDecimal(timestamp, lastTimestamp) < 0) {
-        throw TimedWordParseError(lineNumber, "timestamp " + fields.back() + " is smaller than " +
-                                                  (hasEvent ? "that of the previous event" : "0"));
-      }
-      lastTimestamp = timestamp;
-      hasEvent = true;
-      return true;
-    }
-    return false;
+  virtual bool parse(TimedWordEvent<Number, TimeStamp> &event) = 0;
+
+protected:
+  TimedWordSource(std::istream &is, const Signature &sig, UnknownEventPolicy unknownEvents)
+      : sig(sig), is(is), unknownEvents(unknownEvents) {
   }
 
-private:
   /*!
     @brief Read the next line, and count it
 
@@ -248,11 +201,103 @@ private:
     const bool result = static_cast<bool>(std::getline(is, line));
     // libc++ handles read errors of the standard input as the end of the input. We have to check them in stdio.
     if (is.bad() || (&is == &std::cin && std::ferror(stdin))) {
-      throw TimedWordParseError(lineNumber, "failed to read the timed word");
+      fail("failed to read the timed word");
     }
     return result;
   }
 
+  [[noreturn]] void fail(const std::string &message) const {
+    throw TimedWordParseError(lineNumber, message);
+  }
+
+  //! @brief Return if the event is in the signature. Otherwise, warn or fail following the policy.
+  bool checkDefined(const std::string &action) const {
+    if (sig.isDefined(action)) {
+      return true;
+    }
+    if (unknownEvents == UnknownEventPolicy::ERROR) {
+      fail("undefined event " + action);
+    }
+    std::cerr << "Undefined action: " << action.c_str() << std::endl;
+    return false;
+  }
+
+  Number toNumber(const std::string &text) const {
+    Number number;
+    if (!parseDecimal(text, number)) {
+      fail("invalid number " + text);
+    }
+    return number;
+  }
+
+  //! @brief Parse a timestamp, and check that the timestamps are nonnegative and nondecreasing
+  TimeStamp toTimestamp(const std::string &text) {
+    TimeStamp timestamp;
+    if (!parseDecimal(text, timestamp)) {
+      fail("invalid timestamp " + text);
+    }
+    // We compare the timestamps in decimal because the difference can be lost in double
+    const std::string decimal = *expandDecimal(text);
+    if (compareDecimal(decimal, lastTimestamp) < 0) {
+      fail("timestamp " + text + " is smaller than " + (hasEvent ? "that of the previous event" : "0"));
+    }
+    lastTimestamp = decimal;
+    hasEvent = true;
+    return timestamp;
+  }
+
+  const Signature &sig;
+
+private:
+  std::istream &is;
+  const UnknownEventPolicy unknownEvents;
+  std::size_t lineNumber = 0;
+  //! @brief The last timestamp in decimal
+  std::string lastTimestamp = "0";
+  bool hasEvent = false;
+};
+
+/*!
+  @brief Parser of a timed word
+
+  Each line has one event: the name of the event, its strings, its numbers, and its timestamp, separated by white
+  spaces. Blank lines are skipped.
+ */
+template <typename Number, typename TimeStamp = double>
+class TimedWordParser : public TimedWordSource<Number, TimeStamp> {
+public:
+  TimedWordParser(std::istream &is, const Signature &sig, UnknownEventPolicy unknownEvents = UnknownEventPolicy::WARN)
+      : TimedWordSource<Number, TimeStamp>(is, sig, unknownEvents) {
+  }
+
+  bool parse(TimedWordEvent<Number, TimeStamp> &event) override {
+    std::string line;
+    while (this->readLine(line)) {
+      const std::vector<std::string> fields = split(line);
+      if (fields.empty() || !this->checkDefined(fields.front())) {
+        continue;
+      }
+      const std::string &action = fields.front();
+      const std::size_t stringSize = this->sig.getStringSize(action);
+      const std::size_t numberSize = this->sig.getNumberSize(action);
+      if (fields.size() != stringSize + numberSize + 2) {
+        this->fail("event " + action + " must have " + std::to_string(stringSize) + " string(s), " +
+                   std::to_string(numberSize) + " number(s), and a timestamp, but " +
+                   std::to_string(fields.size() - 1) + " field(s) are given");
+      }
+      event.actionId = this->sig.getId(action);
+      event.strings.assign(fields.begin() + 1, fields.begin() + 1 + stringSize);
+      event.numbers.resize(numberSize);
+      for (std::size_t i = 0; i < numberSize; i++) {
+        event.numbers[i] = this->toNumber(fields[1 + stringSize + i]);
+      }
+      event.timestamp = this->toTimestamp(fields.back());
+      return true;
+    }
+    return false;
+  }
+
+private:
   static std::vector<std::string> split(const std::string &line) {
     constexpr const char *spaces = " \t\r\v\f";
     std::vector<std::string> fields;
@@ -263,12 +308,4 @@ private:
     }
     return fields;
   }
-
-  std::istream &is;
-  const Signature &sig;
-  const UnknownEventPolicy unknownEvents;
-  std::size_t lineNumber = 0;
-  //! @brief The last timestamp in decimal
-  std::string lastTimestamp = "0";
-  bool hasEvent = false;
 };
