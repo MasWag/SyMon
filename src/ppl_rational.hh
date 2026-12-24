@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 
 // Workaround: PPL uses std::mem_fun_ref, which is removed in C++17
@@ -32,6 +34,18 @@ private:
     return a < 0 ? -a : a;
   }
 
+public:
+  /*!
+   * @brief Compute the power exactly. Unlike std::pow, it does not go through floating-point numbers.
+   */
+  static Parma_Polyhedra_Library::Coefficient power(int base, std::size_t exponent) {
+    Parma_Polyhedra_Library::Coefficient result = 1;
+    for (std::size_t i = 0; i < exponent; ++i) {
+      result *= base;
+    }
+    return result;
+  }
+
 protected:
   /*
    * @brief Reduce the rational number to its simplest form.
@@ -56,6 +70,9 @@ public:
 
   PPLRational(int c) : numerator(c), denominator(1) {
   }
+
+  //! @brief Rational numbers must be parsed as they are, rather than through floating-point numbers
+  PPLRational(double) = delete;
 
   PPLRational(Parma_Polyhedra_Library::Coefficient numerator, Parma_Polyhedra_Library::Coefficient denominator)
       : numerator(numerator), denominator(denominator) {
@@ -114,14 +131,11 @@ static inline std::ostream &operator<<(std::ostream &os, const PPLRational &r) {
       p *= q;
       // r can be represented as a decimal number
       const std::size_t width = std::max(count2, count5);
-      const auto offset = static_cast<Parma_Polyhedra_Library::Coefficient>(std::pow(10, width));
-      if (offset == 0) {
-        throw std::overflow_error("Offset overflowed.");
-      }
+      const Parma_Polyhedra_Library::Coefficient offset = PPLRational::power(10, width);
       if (count2 > count5) {
-        p *= static_cast<Parma_Polyhedra_Library::Coefficient>(std::pow(5, count2 - count5));
+        p *= PPLRational::power(5, count2 - count5);
       } else if (count5 > count2) {
-        p *= static_cast<Parma_Polyhedra_Library::Coefficient>(std::pow(2, count5 - count2));
+        p *= PPLRational::power(2, count5 - count2);
       }
       // We explicitly handle the negative sign because 0 in integer does not have sign.
       if (p < 0) {
