@@ -97,11 +97,13 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
 
   // construct Monitor and Printer
   const auto monitor = std::make_shared<Monitor>(TA);
+  std::shared_ptr<Observer<typename Monitor::Data>> printer;
   if (options.outputFormat == Format::JSONL) {
-    monitor->addObserver(makeJsonlPrinter(*monitor, std::cout, variableNames));
+    printer = std::make_shared<JsonlPrinter<typename Monitor::Data>>(std::cout, variableNames);
   } else {
-    monitor->addObserver(std::make_shared<Printer>());
+    printer = std::make_shared<Printer>();
   }
+  monitor->addObserver(printer);
 
   // construct TimedWordSource
   std::fstream timedWordFileStream;
@@ -135,6 +137,9 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
   try {
     timedWordSubject.parseAndSubjectAll();
   } catch (const TimedWordParseError &e) {
+    // The monitor explores the unobservable transitions at the end of the timed word in its destructor. We must not
+    // report such matches because the timed word did not end here.
+    monitor->deleteObserver(printer);
     std::cout.flush();
     std::cerr << "Error: " << timedWordFileName.c_str() << ": " << e.what() << std::endl;
     return 1;

@@ -113,6 +113,10 @@ BOOST_FIXTURE_TEST_CASE(malformedWords, MalformedWordFixture)
   BOOST_CHECK_EQUAL(parseAll(first + "end now\n"), "line 2: invalid timestamp now");
   BOOST_CHECK_EQUAL(parseAll(first + "end 9\n"), "line 2: timestamp 9 is smaller than that of the previous event");
   BOOST_CHECK_EQUAL(parseAll("end -1\n"), "line 1: timestamp -1 is smaller than 0");
+  // The differences are lost in double
+  BOOST_CHECK_EQUAL(parseAll("end -1e-400\n"), "line 1: timestamp -1e-400 is smaller than 0");
+  BOOST_CHECK_EQUAL(parseAll("end 1700000000.000000002\nend 1700000000.000000001\n"),
+                    "line 2: timestamp 1700000000.000000001 is smaller than that of the previous event");
   BOOST_CHECK_EQUAL(parseAll(first + "deposit Bob 2 20\n", UnknownEventPolicy::ERROR),
                     "line 2: undefined event deposit");
 }
@@ -134,6 +138,47 @@ BOOST_AUTO_TEST_CASE(expandDecimalTest)
   for (const std::string text: {"", "-", ".", "e3", "1e", "1e-", "1.2.3", "1e5000", "1/3", "0x10", "inf"}) {
     BOOST_TEST(!expandDecimal(text).has_value(), text);
   }
+}
+
+BOOST_AUTO_TEST_CASE(compareDecimalTest)
+{
+  // In the ascending order
+  const std::vector<std::string> numbers = {"-10", "-9.5", "-9.05", "-.1", "0", "0.09", ".1", "0.11", "9", "10.0", "10.01"};
+  for (std::size_t i = 0; i < numbers.size(); ++i) {
+    for (std::size_t j = 0; j < numbers.size(); ++j) {
+      const int result = compareDecimal(numbers[i], numbers[j]);
+      BOOST_TEST((result < 0) == (i < j), numbers[i] << " and " << numbers[j]);
+      BOOST_TEST((result > 0) == (i > j), numbers[i] << " and " << numbers[j]);
+    }
+  }
+  for (const auto &[left, right]: std::vector<std::pair<std::string, std::string>>{
+           {"0", "-0.0"}, {"+1", "1."}, {"007.50", "7.5"}, {".0", "0"}}) {
+    BOOST_CHECK_EQUAL(compareDecimal(left, right), 0);
+  }
+}
+
+BOOST_FIXTURE_TEST_CASE(readError, MalformedWordFixture)
+{
+  // A stream that fails after the first line
+  struct FailingBuffer : public std::stringbuf {
+    using std::stringbuf::stringbuf;
+    int_type underflow() override {
+      const int_type result = std::stringbuf::underflow();
+      if (result == traits_type::eof()) {
+        throw std::runtime_error("read error");
+      }
+      return result;
+    }
+  } buffer("end 1\n");
+  std::istream stream(&buffer);
+  std::stringstream sigStream("end\t0\t0\n");
+  Signature sig(sigStream);
+  TimedWordParser<double> parser{stream, sig};
+  TimedWordEvent<double> event;
+  BOOST_TEST(parser.parse(event));
+  BOOST_CHECK_EXCEPTION(parser.parse(event), TimedWordParseError, [](const TimedWordParseError &e) {
+    return std::string(e.what()) == "line 2: failed to read the timed word";
+  });
 }
 
 BOOST_AUTO_TEST_CASE(exactRational)

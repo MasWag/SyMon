@@ -1,5 +1,6 @@
 #pragma once
 #include "signature.hh"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -107,7 +108,50 @@ static inline std::optional<std::string> expandDecimal(const std::string &text) 
 }
 
 /*!
+  @brief Compare decimal numbers without an exponent exactly
+
+  @param [in] left, right results of expandDecimal
+  @return A negative number, zero, or a positive number if left is smaller than, equal to, or larger than right
+ */
+static inline int compareDecimal(const std::string &left, const std::string &right) {
+  struct Decimal {
+    bool negative;
+    //! @brief The digits of the integral part without leading zeros
+    std::string integral;
+    //! @brief The digits of the fractional part without trailing zeros
+    std::string fraction;
+
+    explicit Decimal(const std::string &text) {
+      const std::size_t begin = text.find_first_not_of("+-");
+      const std::size_t point = std::min(text.find('.'), text.size());
+      integral = text.substr(begin, point - begin);
+      integral.erase(0, std::min(integral.find_first_not_of('0'), integral.size()));
+      fraction = point == text.size() ? "" : text.substr(point + 1);
+      fraction.erase(fraction.find_last_not_of('0') + 1);
+      // -0 is not negative
+      negative = text.front() == '-' && !(integral.empty() && fraction.empty());
+    }
+  };
+  const Decimal l(left), r(right);
+  if (l.negative != r.negative) {
+    return l.negative ? -1 : 1;
+  }
+  int result;
+  if (l.integral.size() != r.integral.size()) {
+    result = l.integral.size() < r.integral.size() ? -1 : 1;
+  } else {
+    result = l.integral.compare(r.integral);
+    if (result == 0) {
+      result = l.fraction.compare(r.fraction);
+    }
+  }
+  return l.negative ? -result : result;
+}
+
+/*!
   @brief Parse a decimal number
+
+  The result is rounded if Number is double.
 
   @retval true If the whole text is a number representable in Number
  */
@@ -147,11 +191,14 @@ protected:
 
   //! @brief Read the next line, and count it
   bool readLine(std::string &line) {
-    if (!std::getline(is, line)) {
-      return false;
-    }
     ++lineNumber;
-    return true;
+    if (std::getline(is, line)) {
+      return true;
+    }
+    if (is.bad()) {
+      fail("failed to read the timed word");
+    }
+    return false;
   }
 
   [[noreturn]] void fail(const std::string &message) const {
@@ -184,10 +231,12 @@ protected:
     if (!parseDecimal(text, timestamp)) {
       fail("invalid timestamp " + text);
     }
-    if (timestamp < lastTimestamp) {
+    // We compare the timestamps in decimal because the difference can be lost in double
+    const std::string decimal = *expandDecimal(text);
+    if (compareDecimal(decimal, lastTimestamp) < 0) {
       fail("timestamp " + text + " is smaller than " + (hasEvent ? "that of the previous event" : "0"));
     }
-    lastTimestamp = timestamp;
+    lastTimestamp = decimal;
     hasEvent = true;
     return timestamp;
   }
@@ -198,7 +247,8 @@ private:
   std::istream &is;
   const UnknownEventPolicy unknownEvents;
   std::size_t lineNumber = 0;
-  TimeStamp lastTimestamp = 0;
+  //! @brief The last timestamp in decimal
+  std::string lastTimestamp = "0";
   bool hasEvent = false;
 };
 

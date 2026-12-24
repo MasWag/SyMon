@@ -77,6 +77,11 @@ BOOST_FIXTURE_TEST_CASE(malformed, JsonlFixture)
   BOOST_CHECK_EQUAL(error(R"({"event": "end", "time": null})"), "line 2: field time must be a number");
   BOOST_CHECK_EQUAL(error(R"({"event": "end", "time": 4})"),
                     "line 2: timestamp 4 is smaller than that of the previous event");
+  // The differences are lost in double
+  BOOST_CHECK_EQUAL(parseAll(R"({"event": "end", "time": -1e-400})"), "line 1: timestamp -1e-400 is smaller than 0");
+  BOOST_CHECK_EQUAL(parseAll(R"({"event": "end", "time": 1700000000.000000002})" "\n"
+                             R"({"event": "end", "time": 1700000000.000000001})"),
+                    "line 2: timestamp 1700000000.000000001 is smaller than that of the previous event");
   BOOST_CHECK_EQUAL(error(R"({"event": "end", "time": 6, "time": 7})"), "line 2: duplicated field time");
   BOOST_CHECK_EQUAL(error(R"(["end", 6])"), "line 2: the event must be a JSON object");
   BOOST_CHECK_EQUAL(error(R"({"event": "end", "time": 6} {})"), "line 2: a line must have only one JSON object");

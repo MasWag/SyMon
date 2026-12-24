@@ -251,10 +251,3 @@ private:
   std::vector<std::string> values;
   std::vector<std::string> constraints;
 };
-
-//! @brief Construct a printer of the results of the monitor
-template <typename Result>
-std::shared_ptr<JsonlPrinter<Result>> makeJsonlPrinter(const SingleSubject<Result> &, std::ostream &os,
-                                                       VariableNames names) {
-  return std::make_shared<JsonlPrinter<Result>>(os, std::move(names));
-}
