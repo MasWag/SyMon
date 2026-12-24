@@ -173,6 +173,11 @@ check_matches() {
     fi
 }
 
+@test "unassigned variables are not shown in the Boolean mode" {
+    check_matches -b 'a(s)' 'a u 1' '*time-point 0*'
+    [[ "$output" != *"=="* ]]
+}
+
 @test "conjunction" {
     WORD=$'a u 1\nb v 2.5'
     for mode in -b -d -p; do
