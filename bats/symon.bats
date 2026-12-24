@@ -124,6 +124,34 @@ assert_example_output() {
     [ "$output" = "Error: stdin: line 1: failed to read the timed word" ]
 }
 
+# Usage: matches <mode> <expression>, where the timed word is given from the standard input
+matches() {
+    SPEC=$(mktemp)
+    printf 'var { x: string; p: param; q: param; }\nsignature a { s: string; }\nsignature b { s: string; }\n%s\n' "$2" > "$SPEC"
+    "${BUILD_DIR}/symon" "$1" -nf "$SPEC"
+    rm -f "$SPEC"
+}
+
+@test "conjunction" {
+    WORD=$'a u 1\nb v 2.5'
+    for mode in -b -d -p; do
+        [[ "$(matches $mode 'a(s) && a(s)' <<< "$WORD")" == *"time-point 0"* ]]
+        [[ "$(matches $mode 'all_of { a(s) } and { a(s | s == x) } and { a(s | s != "v") }; b(s)' <<< "$WORD")" == *"time-point 1"*"x0 == u"* ]]
+        [[ "$(matches $mode 'within (<= 3) { a(s); b(s) } && within (>= 2) { a(s); b(s) }' <<< "$WORD")" == *"time-point 1"* ]]
+        [ -z "$(matches $mode 'within (<= 3) { a(s); b(s) } && within (> 2.5) { a(s); b(s) }' <<< "$WORD")" ]
+        [ -z "$(matches $mode 'a(s) && b(s)' <<< "$WORD")" ]
+    done
+}
+
+@test "conjunction with timing parameters" {
+    WORD=$'a u 1\nb v 3'
+    # The timing parameters p and q are A and B, respectively
+    run matches -p 'within (<= p) { a(s); b(s) } && within (= q) { a(s); b(s) }' <<< "$WORD"
+    [[ "$output" == *"B = 3, A >= 3"* ]]
+    run matches -p '(a(s); within (= p) { b(s) }) && (within (= q) { a(s) }; b(s))' <<< "$WORD"
+    [[ "$output" == *"B = 1, A = 2"* ]]
+}
+
 @test "unknown events" {
     SPEC="${EXAMPLE_DIR}/copy/copy.symon"
     run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'foo 1'

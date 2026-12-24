@@ -51,7 +51,9 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
   result.clockVariableSize = left.clockVariableSize + right.clockVariableSize;
   result.stringVariableSize = std::max(left.stringVariableSize, right.stringVariableSize);
   result.numberVariableSize = std::max(left.numberVariableSize, right.numberVariableSize);
-  result.states.reserve(left.states.size() * right.states.size());
+  if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+    result.parameterSize = left.parameterSize;
+  }
   result.initialStates.reserve(left.initialStates.size() * right.initialStates.size());
   // Create a map to hold the states of the product automaton
   std::unordered_map<State *, std::pair<StatePtr, StatePtr>> stateMap;
@@ -65,6 +67,7 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
       stateMap[newState.get()] = {leftInitial, rightInitial};
       reverseStateMap[std::make_pair(leftInitial.get(), rightInitial.get())] = newState;
       result.initialStates.push_back(newState);
+      result.states.push_back(newState);
       waitingStates.push_back(newState);
     }
   }
@@ -123,7 +126,15 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
           }
 
           // Create the guard for the transition
-          TimingConstraint guard = leftTransition.guard && shift(rightTransition.guard, left.clockVariableSize);
+          TimingConstraint guard;
+          if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+            const std::size_t dimension = result.parameterSize + result.clockVariableSize;
+            guard = adjustDimension(leftTransition.guard, dimension) &&
+                    shift(adjustDimension(rightTransition.guard, result.parameterSize + right.clockVariableSize),
+                          left.clockVariableSize, result.parameterSize);
+          } else {
+            guard = leftTransition.guard && shift(rightTransition.guard, left.clockVariableSize);
+          }
 
           // Check if the target state already exists
           auto it2 = reverseStateMap.find(
@@ -143,6 +154,8 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
             currentState->next[label].push_back({std::move(stringConstraints), std::move(numConstraints),
                                                  std::move(update), std::move(resetVars), std::move(guard),
                                                  newTargetState});
+            // The transitions do not own their targets
+            result.states.push_back(newTargetState);
             waitingStates.push_back(newTargetState);
           }
         }

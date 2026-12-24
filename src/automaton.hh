@@ -105,7 +105,10 @@ struct TimedAutomaton : public Automaton<AutomatonState<StringConstraint, Number
 template <typename StringConstraint, typename NumberConstraint, typename Update>
 struct TimedAutomaton<StringConstraint, NumberConstraint, ParametricTimingConstraint, Update>
     : public Automaton<AutomatonState<StringConstraint, NumberConstraint, ParametricTimingConstraint, Update>> {
-  std::size_t stringVariableSize, numberVariableSize, clockVariableSize, parameterSize;
+  std::size_t stringVariableSize = 0;
+  std::size_t numberVariableSize = 0;
+  std::size_t clockVariableSize = 0;
+  std::size_t parameterSize = 0;
 
   /*!
    * @brief Creates a deep copy of this parametric timed automaton
