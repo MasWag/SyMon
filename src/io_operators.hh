@@ -234,7 +234,7 @@ namespace NonSymbolic {
       is >> id;
       numberExpression = NumberExpression<Number>(id);
     } else {
-      int constant;
+      Number constant;
       is >> constant;
       numberExpression = NumberExpression<Number>::constant(constant);
     }
@@ -262,7 +262,7 @@ namespace NonSymbolic {
         is >> id;
         leaf = std::make_shared<NonSymbolic::NumberExpression<Number>>(id);
       } else {
-        int constant;
+        Number constant;
         is >> constant;
         leaf = std::make_shared<NonSymbolic::NumberExpression<Number>>(NumberExpression<Number>::constant(constant));
       }
@@ -558,7 +558,7 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpress
     is >> id;
     numberExpression = Parma_Polyhedra_Library::Variable(id);
   } else {
-    int constant;
+    PPLRational constant;
     is >> constant;
     numberExpression = Symbolic::NumberExpression{constant};
   }
@@ -585,7 +585,7 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpress
       is >> id;
       leaf = Parma_Polyhedra_Library::Variable(id);
     } else {
-      int constant;
+      PPLRational constant;
       is >> constant;
       leaf = Symbolic::NumberExpression{constant};
     }
@@ -617,16 +617,19 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberConstra
     return is;
   }
   is >> expr[1];
+  // Multiply both sides by the denominators because the coefficients in PPL are integers
+  const auto left = expr[0].linear * expr[1].denominator;
+  const auto right = expr[1].linear * expr[0].denominator;
   if (str == ">") {
-    numberConstraint = expr[0] > expr[1];
+    numberConstraint = left > right;
   } else if (str == ">=") {
-    numberConstraint = expr[0] >= expr[1];
+    numberConstraint = left >= right;
   } else if (str == "==") {
-    numberConstraint = expr[0] == expr[1];
+    numberConstraint = left == right;
   } else if (str == "<=") {
-    numberConstraint = expr[0] <= expr[1];
+    numberConstraint = left <= right;
   } else if (str == "<") {
-    numberConstraint = expr[0] < expr[1];
+    numberConstraint = left < right;
   } else {
     is.setstate(std::ios_base::failbit);
   }
@@ -636,7 +639,12 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberConstra
 static inline std::ostream &operator<<(std::ostream &os,
                                        const std::pair<VariableID, Symbolic::NumberExpression> &update) {
   using Parma_Polyhedra_Library::IO_Operators::operator<<;
-  os << "x" << update.first << " := " << update.second;
+  os << "x" << update.first << " := ";
+  if (update.second.denominator == 1) {
+    os << update.second.linear;
+  } else {
+    os << "(" << update.second.linear << ")/" << update.second.denominator;
+  }
   return os;
 }
 
@@ -761,11 +769,6 @@ namespace Symbolic {
 namespace Parma_Polyhedra_Library {
   static inline std::istream &operator>>(std::istream &is, std::vector<Parma_Polyhedra_Library::Constraint> &constraints) {
     return parse_vector(is, constraints);
-  }
-
-  static inline std::istream &operator>>(
-      std::istream &is, std::vector<std::pair<VariableID, Parma_Polyhedra_Library::Linear_Expression>> &updates) {
-    return parse_vector(is, updates);
   }
 } // namespace Parma_Polyhedra_Library
 

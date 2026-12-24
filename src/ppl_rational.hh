@@ -179,6 +179,7 @@ static inline std::istream &operator>>(std::istream &is, PPLRational &r) {
     is >> ch; // consume the '+'
   }
   auto c = is.peek();
+  bool hasDigit = false;
   while (c == '.' || isdigit(c)) {
     is >> ch;
     if (ch == '.') {
@@ -190,6 +191,7 @@ static inline std::istream &operator>>(std::istream &is, PPLRational &r) {
         lessThanOne = true;
       }
     } else if (isdigit(ch)) {
+      hasDigit = true;
       numerator = numerator * 10 + (ch - '0');
       if (lessThanOne) {
         denominator *= 10;
@@ -200,6 +202,10 @@ static inline std::istream &operator>>(std::istream &is, PPLRational &r) {
     c = is.peek();
   }
   
+  if (!hasDigit) {
+    is.setstate(std::ios::failbit);
+    return is;
+  }
   r = PPLRational(isNegative ? -numerator : numerator, denominator);
   return is;
 }

@@ -93,6 +93,42 @@ assert_example_output() {
     assert_example_output "-dnf" "${EXAMPLE_DIR}/decimal_inputs.symon"
 }
 
+# Usage: check_number <mode> <expression> <number> [<pattern>]
+check_number() {
+    SPEC=$(mktemp)
+    printf 'var { n: number; }\nsignature a { v: number; }\n%s\n' "$2" > "$SPEC"
+    run "${BUILD_DIR}/symon" "$1" -nf "$SPEC" <<< "a $3 1"
+    rm -f "$SPEC"
+    echo "$1 $2 $3: $output"
+    [ "$status" -eq 0 ] || return 1
+    if [ $# -eq 3 ]; then
+        [ -z "$output" ]
+    else
+        [[ "$output" == $4 ]]
+    fi
+}
+
+@test "decimal constants" {
+    for mode in -b -d -p; do
+        check_number $mode 'a(v | v > 1.5)' 1.5
+        check_number $mode 'a(v | v > 1.5)' 1.51 '@1*'
+        check_number $mode 'a(v | -1.25 >= v)' -1.25 '@1*'
+        check_number $mode 'a(v | -1.25 >= v)' -1.2
+        check_number $mode 'a(v | v = 0.1)' 0.1 '@1*'
+        check_number $mode 'a(v | v + 0.5 < 2.25 - 0.25)' 1.4 '@1*'
+        check_number $mode 'a(v | v + 0.5 < 2.25 - 0.25)' 1.5
+        check_number $mode 'a(v | 1 = 1 | n := 0.25; n := n + 1.5)' 1 '@1*'
+    done
+    check_number -b 'a(v | | n := v + 1.5)' 1 '*x0 == 2.5*'
+    check_number -d 'a(v | | n := v + 1.5)' 1 '*2\*A = 5*'
+    check_number -p 'a(v | | n := v + 1.5)' 1 '*2\*A = 5*'
+    # The constants are exact in the data-parametric and parametric modes
+    for mode in -d -p; do
+        check_number $mode 'a(v | v + 0.2 = 0.3)' 0.1 '@1*'
+        check_number $mode 'a(v | v = 0.1)' 0.10000000000000000001
+    done
+}
+
 @test "any is the disjunction of all the signatures" {
     DIR=$(mktemp -d)
     HEADER='signature a { s: string; } signature b { n: number; } signature c { }'

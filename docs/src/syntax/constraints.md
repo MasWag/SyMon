@@ -46,7 +46,10 @@ Numeric expressions may use identifiers, numbers, parentheses, `+`, and `-`:
 amount + fee <= limit - 1
 ```
 
-Numbers may be integers or decimals, with an optional leading `-`.
+Numbers may be integers or decimals, with an optional leading `-`. Decimals are
+exact in the data-parametric and parametric modes. In the Boolean mode, they are
+double-precision floating-point numbers, so prefer `<=` and `>=` to `=` for computed
+decimals.
 
 Updates
 -------
