@@ -74,13 +74,11 @@ numeric data constraints after `Num:` and timing-parameter constraints after
 Initial constraints
 -------------------
 
-The `init` block is syntactically valid in `.symon` files, but SyMon only
-supports it in parametric timing mode:
+Use `init` to constrain the values of the data variables at the beginning:
 
 ```
 var {
     threshold: number;
-    period: param;
 }
 
 init {
@@ -88,9 +86,19 @@ init {
 }
 ```
 
-Use `init` for initial constraints on data variables. Use timing parameters in
-timing bounds such as `within (<= period) { ... }`; do not use `init` to
-constrain timing parameters.
+The supported constraints and the initial values without `init` depend on the mode:
+
+| Mode | Constraints in `init` | Number without `init` | String without `init` |
+| --- | --- | --- | --- |
+| Boolean | one constant for each variable, such as `n = 5` and `s == "foo"` | `0` | unset |
+| Data-parametric, parametric | the same constraints as guards, such as `n > 0` | unknown | unknown |
+
+An unset or unknown string is assigned by the first equality with a concrete string.
+For example, `a(s | s == x); a(s | s == x)` matches two `a` with the same string. Use
+`init { x == "" }` to start with the empty string.
+
+Use timing parameters in timing bounds such as `within (<= period) { ... }`; do not
+use `init` to constrain timing parameters.
 
 Unobservable actions
 --------------------

@@ -46,6 +46,20 @@ namespace NonSymbolic {
 
     std::variant<VariableID, std::array<std::shared_ptr<NumberExpression>, 2>, Number> child;
 
+    //! @brief Return if the expression has no variables
+    [[nodiscard]] bool isConstant() const {
+      switch (kind) {
+        case NumberExpressionKind::ATOM:
+          return false;
+        case NumberExpressionKind::CONSTANT:
+          return true;
+        default: {
+          const auto &children = std::get<1>(child);
+          return children[0]->isConstant() && children[1]->isConstant();
+        }
+      }
+    }
+
     void eval(const NumberValuation<Number> &env, std::optional<Number> &result) const {
       switch (kind) {
         case NumberExpressionKind::ATOM:

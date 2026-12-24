@@ -70,13 +70,12 @@ expr target {
 target
 ```
 
-Using `init` in the wrong mode
-------------------------------
+Using `init` without a concrete value in the Boolean mode
+---------------------------------------------------------
 
-`init` is parsed by the syntax, but SyMon only supports initial constraints with
-parametric timing constraints. If SyMon reports that initial constraints are not
-supported, remove the `init` block or run the appropriate parametric timing
-mode. See [Execution modes](../modes.md).
+In the Boolean mode, `init` must give a constant to each variable in it. Constraints
+such as `threshold > 0` need the data-parametric or parametric mode. See
+[Execution modes](../modes.md).
 
 Mixing up `one_of` and `all_of`
 -------------------------------

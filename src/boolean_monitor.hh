@@ -26,10 +26,10 @@ namespace NonSymbolic {
       configurations.clear();
       // configurations.reserve(automaton.initialStates.size());
       std::vector<double> initCVal(automaton.clockVariableSize);
-      // by default, initSEnv is no violating set (variant)
+      // by default, initSEnv is unset (optional). An unset variable is assigned by the first equality constraint
       StringValuation initSEnv(automaton.stringVariableSize);
-      // by default, initNEnv is unset (optional)
-      NumberValuation<Number> initNEnv(automaton.numberVariableSize);
+      // by default, initNEnv is zero
+      NumberValuation<Number> initNEnv(automaton.numberVariableSize, Number(0));
       for (const auto &initialState: automaton.initialStates) {
         configurations.insert({initialState, initCVal, initSEnv, initNEnv, 0});
       }

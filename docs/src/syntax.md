@@ -27,7 +27,7 @@ SyMon files have this top-level order:
 
 ```
 var { ... }          optional
-init { ... }         optional; supported only with parametric timing constraints
+init { ... }         optional; the supported constraints depend on the mode
 signature ...        one or more
 expr name { ... }    optional named expressions
 final expression     required

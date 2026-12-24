@@ -173,9 +173,54 @@ check_matches() {
     fi
 }
 
-@test "unassigned variables are not shown in the Boolean mode" {
-    check_matches -b 'a(s)' 'a u 1' '*time-point 0*'
-    [[ "$output" != *"=="* ]]
+# Usage: check_init <mode> <init> <expression> <timed word> [<pattern>]
+check_init() {
+    SPEC=$(mktemp)
+    printf 'var { x: string; n: number; }\n%s\nsignature a { s: string; v: number; }\n%s\n' "$2" "$3" > "$SPEC"
+    run "${BUILD_DIR}/symon" "$1" -nf "$SPEC" <<< "$4"
+    rm -f "$SPEC"
+    echo "$1 $2 $3: $output"
+    [ "$status" -eq 0 ] || return 1
+    if [ $# -eq 4 ]; then
+        [ -z "$output" ]
+    else
+        [[ "$output" == $5 ]]
+    fi
+}
+
+@test "init" {
+    for mode in -b -d -p; do
+        check_init $mode 'init { n = 5 }' 'a(s, v | v = n)' 'a u 5 1' '*time-point 0*'
+        check_init $mode 'init { n = 5 }' 'a(s, v | v = n)' 'a u 0 1'
+        check_init $mode 'init { x == "u" && n = 1 }' 'a(s, v | s == x && v > n)' 'a u 2 1' '*x0 == u*'
+        check_init $mode 'init { x == "" }' 'a(s, v | s == x)' 'a u 2 1'
+        check_init $mode 'init { n = 2 }' 'a(s, v | | n := n + v); a(s, v | n = v)' $'a u 3 1\na u 5 2' '*time-point 1*'
+        check_init $mode 'init { n = 2 }' 'within (<= 3) { a(s, v | v > n) }' 'a u 3 2' '*time-point 0*'
+        # The empty word is not reported
+        check_init $mode 'init { n = 2 }' 'a(s, v)*' 'a u 3 1' '*'
+        [ "$(grep -c '@' <<< "$output")" -eq 1 ]
+    done
+    for mode in -d -p; do
+        check_init $mode 'init { n > 0 && x != "u" }' 'a(s, v | v > n && s == x)' 'a v 3 1' '*x0 == v*'
+        check_init $mode 'init { n > 0 && x != "u" }' 'a(s, v | v > n && s == x)' $'a v 0 1\na u 3 2'
+    done
+}
+
+@test "init in the Boolean mode needs concrete values" {
+    run check_init -b 'init { n > 0 }' 'a(s, v)' 'a u 1 1'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"In the Boolean mode, init must give each variable at most one constant value"* ]]
+}
+
+@test "default initial values" {
+    # Numbers are zero in the Boolean mode
+    check_init -b '' 'a(s, v | n = 0 | n := n + v)' 'a u 3 1' '*x0 == 3*'
+    # An unset string is assigned by the first equality
+    check_init -b '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na u 1 2' '*x0 == u*'
+    check_init -b '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na v 1 2'
+    # They are unknown in the other modes
+    check_init -d '' 'a(s, v | n > v)' 'a u 3 1' '*A > 3*'
+    check_init -p '' 'a(s, v | n > v)' 'a u 3 1' '*A > 3*'
 }
 
 @test "conjunction" {

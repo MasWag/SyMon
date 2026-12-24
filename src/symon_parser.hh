@@ -162,16 +162,25 @@ public:
     }
 
     // Handle initial constraints by creating a new initial state and unobservable transitions
-    if ((!this->initialStringConstraints.empty() || !this->initialNumberConstraints.empty()) && this->expr) {
+    if ((!this->initialStringConstraints.empty() || !this->initialNumberConstraints.empty() ||
+         !this->initialUpdate.stringUpdate.empty() || !this->initialUpdate.numberUpdate.empty()) &&
+        this->expr) {
       this->setGlobalData(*this->expr);
       auto newInitialState = std::make_shared<State>(false);
       std::vector<AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update>> newTransitions;
       newTransitions.reserve(this->expr->initialStates.size());
       for (const auto &initialState: this->expr->initialStates) {
         AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update> newTransition;
-        newTransition.target = initialState;
+        if (initialState->isMatch) {
+          // The empty word is not reported as a match. Therefore, the target must not be final
+          this->expr->states.push_back(std::make_shared<State>(false, initialState->next));
+          newTransition.target = this->expr->states.back();
+        } else {
+          newTransition.target = initialState;
+        }
         newTransition.stringConstraints = this->initialStringConstraints;
         newTransition.numConstraints = this->initialNumberConstraints;
+        newTransition.update = this->initialUpdate;
         if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
           const std::size_t dimension = this->expr->parameterSize + this->expr->clockVariableSize;
           newTransition.guard =
@@ -674,17 +683,64 @@ private:
     if (ts_node_type(initialConstraintsNode) != std::string("initial_constraints")) {
       throw std::runtime_error(makeErrorMessage("Expected initial constraints node", content, initialConstraintsNode));
     }
-    if constexpr (!std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-      throw std::runtime_error(
-          makeErrorMessage("Giving initial constraints is only supported for parametric timing constraints", content,
-                           initialConstraintsNode));
-    }
     // Find a child node with type "constraint_list"
     std::optional<TSNode> parent = ts_node_child_by_type(initialConstraintsNode, "constraint_list");
     if (!parent.has_value()) {
       return;
     }
     this->parseConstraintList(content, parent.value(), this->initialStringConstraints, this->initialNumberConstraints);
+    if constexpr (std::is_same_v<StringConstraint, NonSymbolic::StringConstraint>) {
+      this->makeInitialAssignments(content, parent.value());
+    }
+  }
+
+  /*!
+   * @brief Convert the initial constraints to assignments for the Boolean mode
+   *
+   * In the Boolean mode, a variable must have a concrete value. Therefore, each constraint must be an equality of a
+   * variable and a constant, and each variable must have at most one constraint.
+   */
+  void makeInitialAssignments(const std::string &content, const TSNode &node) {
+    const auto fail = [&]() {
+      throw std::runtime_error(
+          makeErrorMessage("In the Boolean mode, init must give each variable at most one constant value, such as n = 0 "
+                           "or s == \"foo\". Use the data-parametric or parametric mode for the other constraints",
+                           content, node));
+    };
+    std::vector<VariableID> assigned;
+    for (const auto &constraint: this->initialStringConstraints) {
+      const bool isLeftVariable = std::holds_alternative<VariableID>(constraint.children[0].value);
+      const auto &variable = constraint.children[isLeftVariable ? 0 : 1].value;
+      const auto &constant = constraint.children[isLeftVariable ? 1 : 0].value;
+      if (constraint.kind != StringConstraint::kind_t::EQ || !std::holds_alternative<VariableID>(variable) ||
+          !std::holds_alternative<std::string>(constant)) {
+        fail();
+      }
+      const auto id = std::get<VariableID>(variable);
+      if (std::find(assigned.begin(), assigned.end(), id) != assigned.end()) {
+        fail();
+      }
+      assigned.push_back(id);
+      this->initialUpdate.stringUpdate.push_back({id, {constant}});
+    }
+    assigned.clear();
+    for (const auto &constraint: this->initialNumberConstraints) {
+      const bool isLeftVariable = constraint.children[0].kind == NonSymbolic::NumberExpressionKind::ATOM;
+      const auto &variable = constraint.children[isLeftVariable ? 0 : 1];
+      const auto &constant = constraint.children[isLeftVariable ? 1 : 0];
+      if (constraint.kind != NonSymbolic::NumberComparatorKind::EQ ||
+          variable.kind != NonSymbolic::NumberExpressionKind::ATOM || !constant.isConstant()) {
+        fail();
+      }
+      const auto id = std::get<VariableID>(variable.child);
+      if (std::find(assigned.begin(), assigned.end(), id) != assigned.end()) {
+        fail();
+      }
+      assigned.push_back(id);
+      this->initialUpdate.numberUpdate.push_back({id, constant});
+    }
+    this->initialStringConstraints.clear();
+    this->initialNumberConstraints.clear();
   }
 
   TimingConstraint parseTimingConstraint(const std::string &content, const TSNode &constraintNode,
@@ -1218,6 +1274,8 @@ private:
   std::vector<std::string> *localNumberVariables = nullptr;
   std::vector<StringConstraint> initialStringConstraints;
   std::vector<NumberConstraint> initialNumberConstraints;
+  //! @brief The initial values of the variables. This is used only in the Boolean mode.
+  Update initialUpdate;
   std::unordered_map<std::string, Automaton> automata;
   std::optional<Automaton> expr;
 };
