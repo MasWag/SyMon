@@ -147,6 +147,23 @@ BOOST_DATA_TEST_CASE(random_decimal, bdata::xrange(100) ^ bdata::random( bdata::
 }
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE(PPLRationalPrintTests)
+
+  BOOST_AUTO_TEST_CASE(print_with_many_digits) {
+    // These powers cannot be represented exactly in double
+    for (const std::string zeros: {std::string(29, '0'), std::string(308, '0'), std::string(999, '0')}) {
+      for (const std::string text: {"0." + zeros + "1", "-3." + zeros + "25", "7." + zeros + "4"}) {
+        std::istringstream is(text);
+        PPLRational r;
+        is >> r;
+        std::ostringstream os;
+        os << r;
+        BOOST_CHECK_EQUAL(os.str(), text);
+      }
+    }
+  }
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE(PPLRationalComparisonTests)
 
   BOOST_AUTO_TEST_CASE(compare_equal_with_rationals) {

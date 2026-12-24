@@ -125,3 +125,60 @@ assert_example_output() {
     done
     rm -rf "$DIR"
 }
+
+@test "malformed timed word" {
+    SPEC="${EXAMPLE_DIR}/copy/copy.symon"
+    run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'update x 100 1\nupdate y 2'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Error: stdin: line 2: event update must have"* ]]
+}
+
+@test "tiny timestamp" {
+    run "${BUILD_DIR}/symon" -pnf "${EXAMPLE_DIR}/non_integer/parametric.symon" <<< $'ping 12 0\nping 12 1e-309'
+    [ "$status" -eq 0 ]
+}
+
+@test "no matches after a malformed line" {
+    # With an unobservable transition, there is a match after the last event
+    SPEC="${EXAMPLE_DIR}/unobservable_boolean.symon"
+    for mode in -b -d -p; do
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" <<< $'ping 5 1\nping 5 3'
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"@"* ]]
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" <<< $'ping 5 1\nping 5 3\nping bad 4'
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: stdin: line 3: invalid number bad" ]
+    done
+}
+
+@test "read error" {
+    run "${BUILD_DIR}/symon" -nf "${EXAMPLE_DIR}/copy/copy.symon" < "${EXAMPLE_DIR}"
+    [ "$status" -eq 1 ]
+    [ "$output" = "Error: stdin: line 1: failed to read the timed word" ]
+}
+
+@test "unknown events" {
+    SPEC="${EXAMPLE_DIR}/copy/copy.symon"
+    run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'foo 1'
+    [ "$status" -eq 0 ]
+    [ "$output" = "Undefined action: foo" ]
+    run "${BUILD_DIR}/symon" -nf "$SPEC" --unknown-events error <<< $'foo 1'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"line 1: undefined event foo"* ]]
+}
+
+@test "each match is in one line" {
+    # A specification with two matches at different events
+    SPEC=$(mktemp)
+    printf 'var { saved: number; }\nsignature a { n: number; }\na(n | | saved := n)+\n' > "$SPEC"
+    "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'a 1 1\na 2 2' > "$SPEC.out"
+    [ "$(grep -c '^@' "$SPEC.out")" -eq 2 ]
+    [ "$(wc -l < "$SPEC.out")" -eq 2 ]
+    rm -f "$SPEC" "$SPEC.out"
+}
+
+@test "version" {
+    run "${BUILD_DIR}/symon" -V
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "SyMon 0.0.2" ]
+}

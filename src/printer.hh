@@ -18,7 +18,7 @@ template <class Number> struct BooleanPrinter : public Observer<BooleanMonitorRe
     for (std::size_t i = 0; i < result.numberValuation.size(); i++) {
       std::cout << "x" << i << " == " << *(result.numberValuation[i]) << "\t";
     }
-    printf("\n");
+    std::cout << '\n';
   }
 };
 
