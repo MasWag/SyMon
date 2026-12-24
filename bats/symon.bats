@@ -92,3 +92,18 @@ assert_example_output() {
 @test "decimal_inputs" {
     assert_example_output "-dnf" "${EXAMPLE_DIR}/decimal_inputs.symon"
 }
+
+@test "any is the disjunction of all the signatures" {
+    DIR=$(mktemp -d)
+    HEADER='signature a { s: string; } signature b { n: number; } signature c { }'
+    printf 'a\tfoo\t1\nb\t3\t2\nc\t4\na\tbar\t4\nb\t2\t7\n' > "$DIR/word"
+    printf '%s\nany*; within (<= 3) { any; b(n) }\n' "$HEADER" > "$DIR/any.symon"
+    printf '%s\nexpr all { a(s) || b(n) || c() }\nall*; within (<= 3) { all; b(n) }\n' "$HEADER" > "$DIR/all.symon"
+    for mode in -b -d -p; do
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/any.symon" -i "$DIR/word" > "$DIR/any.out"
+        "${BUILD_DIR}/symon" $mode -nf "$DIR/all.symon" -i "$DIR/word" > "$DIR/all.out"
+        [ "$(grep -o '@' "$DIR/any.out" | wc -l)" -eq 2 ]
+        diff "$DIR/any.out" "$DIR/all.out"
+    done
+    rm -rf "$DIR"
+}

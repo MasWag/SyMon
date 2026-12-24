@@ -143,6 +143,9 @@ public:
         p++;
         const TSNode idNode = nextNonCommentChild(child, p);
         auto id = std::string(content.begin() + ts_node_start_byte(idNode), content.begin() + ts_node_end_byte(idNode));
+        if (id == "any") {
+          throw std::runtime_error(makeErrorMessage("any is reserved for an event of any signature", content, idNode));
+        }
         p++;
         node = nextNonCommentChild(child, p);
         if (std::string(ts_node_type(node)) != "{") {
@@ -789,6 +792,23 @@ private:
         throw std::runtime_error(makeErrorMessage(("Undeclared expression: " + identifier).c_str(), content, child));
       }
       return it->second.deepCopy();
+    } else if (kind == "any") {
+      // One event of any signature, without constraints or updates
+      Automaton result;
+      this->setGlobalData(result);
+      result.clockVariableSize = 0;
+      result.states.reserve(2);
+      auto initialState = std::make_shared<State>(false);
+      auto finalState = std::make_shared<State>(true);
+      result.states.push_back(initialState);
+      result.states.push_back(finalState);
+      result.initialStates.push_back(initialState);
+      for (std::size_t signatureId = 0; signatureId < this->signatures.size(); ++signatureId) {
+        AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update> transition;
+        transition.target = finalState;
+        initialState->next[signatureId] = {std::move(transition)};
+      }
+      return result;
     } else if (kind == "atomic") {
       const TSNode identifierNode = ts_node_child(child, 0);
       if (ts_node_type(identifierNode) != std::string("identifier")) {

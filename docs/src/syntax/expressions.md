@@ -30,6 +30,19 @@ arrival(sender | | saved_sender := sender)
 
 See [Constraints](./constraints.md) for guard and update syntax.
 
+Any event
+---------
+
+`any` matches one event of any declared signature. For example, the following matches each arrival from `carol@example.net`, whatever
+happens before it:
+
+```
+any*;
+arrival(sender | sender == "carol@example.net")
+```
+
+`any` is a keyword, and cannot be the name of an expression.
+
 Composition operators
 ---------------------
 
