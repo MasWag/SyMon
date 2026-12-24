@@ -1,6 +1,12 @@
 #pragma once
 
+#include <functional>
 #include <iostream>
+
+// Workaround: PPL uses std::mem_fun_ref, which is removed in C++17
+#ifndef mem_fun_ref
+#define mem_fun_ref mem_fn
+#endif
 #include <ppl.hh>
 
 /*!
