@@ -28,6 +28,7 @@ Usage
 **-d**, **-dataparametric** data-parametric mode. <br />
 **-p**, **-parametric** fully parametric mode. <br />
 **--unknown-events** *warn|error* Skip events that are not in the signature with a warning (default), or reject the timed word. <br />
+**--input-format** *text|jsonl* Read the timed word in the text format (default) or in JSON Lines. *jsonl* requires **-n**. <br />
 **-V**, **--version** Print the version. <br />
 
 Example
@@ -51,7 +52,7 @@ SyMon is tested on macOS 26.4.1, Debian 13, and Ubuntu 26.04.
 ### Requirements
 
 * C++ compiler supporting C++17 and the corresponding libraries.
-* Boost (>= 1.67.0)
+* Boost (>= 1.75.0)
 * CMake (>= 3.25)
 * Parma Polyhedra Library
 * Tree Sitter (>= 0.21.1)

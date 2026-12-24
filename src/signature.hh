@@ -4,6 +4,7 @@
 #include <istream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 /*!
   @brief Signature of input data
@@ -53,6 +54,23 @@ public:
     return keys;
   }
 
+  //! @brief Names of the fields of an event
+  struct FieldNames {
+    std::vector<std::string> strings;
+    std::vector<std::string> numbers;
+  };
+  /*!
+    @brief Return the names of the fields of an event
+
+    The names are available only if the signature is from a specification in the new syntax.
+   */
+  [[nodiscard]] const FieldNames &getFieldNames(const std::string &key) const {
+    return fieldNames.at(key);
+  }
+  void setFieldNames(const std::string &key, FieldNames names) {
+    fieldNames[key] = std::move(names);
+  }
+
   Signature(std::unordered_map<std::string, std::size_t> idMap,
             std::unordered_map<std::string, std::size_t> stringSizeMap,
             std::unordered_map<std::string, std::size_t> numberSizeMap)
@@ -66,4 +84,5 @@ private:
   std::unordered_map<std::string, std::size_t> idMap;
   std::unordered_map<std::string, std::size_t> stringSizeMap;
   std::unordered_map<std::string, std::size_t> numberSizeMap;
+  std::unordered_map<std::string, FieldNames> fieldNames;
 };
