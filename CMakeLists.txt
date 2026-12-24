@@ -19,8 +19,8 @@ add_definitions(-DPROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-set(BOOST_COMPONENTS program_options unit_test_framework graph)
-find_package(Boost 1.67.0 REQUIRED COMPONENTS ${BOOST_COMPONENTS})
+set(BOOST_COMPONENTS program_options unit_test_framework graph json)
+find_package(Boost 1.75.0 REQUIRED COMPONENTS ${BOOST_COMPONENTS})
 
 find_package(PPL REQUIRED)
 
@@ -56,6 +56,7 @@ target_link_libraries(
   ${GMP_LIBRARY}
   ${GMPXX_LIBRARY}
   ${Boost_PROGRAM_OPTIONS_LIBRARY}
+  ${Boost_JSON_LIBRARY}
   ${TREE_SITTER_LINK_LIBRARIES}
   ${TREE_SITTER_SYMON_LINK_LIBRARIES})
 
@@ -67,6 +68,8 @@ add_executable(
   test/unit_test.cc
   test/signature_test.cc
   test/timed_word_parser_test.cc
+  test/jsonl_word_parser_test.cc
+  test/jsonl_printer_test.cc
   test/boolean_monitor_test.cc
   test/automaton_parser_test.cc
   test/symbolic_update_test.cc
@@ -93,6 +96,7 @@ target_link_libraries(
   ${PPL_PPL_LIBRARY}
   ${GMPXX_LIBRARY}
   ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY}
+  ${Boost_JSON_LIBRARY}
   ${TREE_SITTER_LINK_LIBRARIES}
   ${TREE_SITTER_SYMON_LINK_LIBRARIES})
 

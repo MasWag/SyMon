@@ -24,6 +24,8 @@ protected:
  */
 template <typename T> class SingleSubject : public AbstractSubject<T> {
 public:
+  //! @brief The type of the data to notify
+  using Data = T;
   void addObserver(std::shared_ptr<Observer<T>> observer) {
     this->observer = observer;
   }

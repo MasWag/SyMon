@@ -14,6 +14,7 @@
 
 #include "automata_operation.hh"
 #include "signature.hh"
+#include "variable_names.hh"
 
 namespace boost {
   using ::operator>>;
@@ -132,6 +133,7 @@ public:
         this->parseVariables(content, child);
       } else if (ts_node_type(child) == std::string("signature")) {
         this->signatures.push_back(makeSignature(content, child));
+        this->declaredSignatures.push_back(this->signatures.back());
       } else if (ts_node_type(child) == std::string("initial_constraints")) {
         this->parseInits(content, child);
       } else if (ts_node_type(child) == std::string("def_expr")) {
@@ -187,7 +189,15 @@ public:
     if (this->signatures.empty()) {
       throw std::runtime_error("Signature not set");
     }
-    return asSignature(this->signatures);
+    Signature result = asSignature(this->declaredSignatures);
+    for (const auto &[name, stringVariables, numberVariables]: this->declaredSignatures) {
+      result.setFieldNames(name, {stringVariables, numberVariables});
+    }
+    return result;
+  }
+
+  [[nodiscard]] VariableNames getVariableNames() const {
+    return {this->globalStringVariables, this->globalNumberVariables, this->parameters};
   }
 
   Automaton getAutomaton() const {
@@ -1199,6 +1209,8 @@ private:
   }
 
   std::vector<RawSignature> signatures;
+  //! @brief The signatures as declared. Unlike signatures, their variables are not renamed by the arguments of actions.
+  std::vector<RawSignature> declaredSignatures;
   std::vector<std::string> parameters;
   std::vector<std::string> globalStringVariables;
   std::vector<std::string> globalNumberVariables;
