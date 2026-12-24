@@ -3,6 +3,7 @@
 #include "timed_word_parser.hh"
 
 #include <boost/json/basic_parser_impl.hpp>
+#include <boost/system/error_code.hpp>
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
@@ -33,7 +34,7 @@ public:
   std::string duplicatedKey;
   bool hasDuplicatedKey = false;
 
-  using error_code = boost::json::error_code;
+  using error_code = boost::system::error_code;
   using string_view = boost::json::string_view;
 
   bool on_document_begin(error_code &) {
@@ -189,7 +190,7 @@ private:
 
   Values parseObject(const std::string &line) const {
     boost::json::basic_parser<FlatObjectHandler> parser{boost::json::parse_options{}};
-    boost::json::error_code error;
+    boost::system::error_code error;
     const std::size_t consumed = parser.write_some(false, line.data(), line.size(), error);
     if (error) {
       this->fail("invalid JSON: " + error.message());
