@@ -245,6 +245,15 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
                     }
                 }
             }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::TimeRestrictionFixture) {
@@ -642,6 +651,15 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
                     }
                 }
             }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::NonParametric::DataParametricTimeRestrictionFixture) {
@@ -1041,6 +1059,15 @@ BOOST_AUTO_TEST_SUITE(AutomatonOperationTest)
                     }
                 }
             }
+
+            // Check that unobservable transitions do not add clock variables or states other than the pairs
+            const auto &initialState = copy.initialStates[0];
+            const auto transitions = initialState->next.begin()->second;
+            initialState->next[unobservableActionID] = transitions;
+            const auto withUnobservable = conjunction(copy, withdraw);
+            BOOST_CHECK_EQUAL(withUnobservable.initialStates[0]->next.count(unobservableActionID), 1);
+            BOOST_CHECK_EQUAL(withUnobservable.clockVariableSize, copy.clockVariableSize + withdraw.clockVariableSize);
+            BOOST_CHECK_LE(withUnobservable.states.size(), copy.states.size() * withdraw.states.size());
         }
 
         BOOST_FIXTURE_TEST_CASE(TimeRestrictionTest, NonParametric::NonParametric::ParametricTimeRestrictionFixture) {

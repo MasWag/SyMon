@@ -207,10 +207,10 @@ check_matches() {
         # Both expressions have unobservable transitions at different times
         check_matches $mode "($WAIT; $WAIT; a(s)) && a(s)" "$WORD"
         check_matches $mode "(a(s); $WAIT; $WAIT; b(s)) && (a(s); $WAIT; b(s))" "$WORD" '*time-point 1*'
-        # Both expressions must finish at the same time
-        check_matches $mode "(a(s); $WAIT) && a(s)" "$WORD"
-        check_matches $mode "a(s) && (a(s); $WAIT)" "$WORD"
-        check_matches $mode "(a(s); $WAIT; $WAIT) && (a(s); $WAIT)" "$WORD"
+        # One of the expressions can finish earlier
+        check_matches $mode "(a(s); $WAIT) && a(s)" "$WORD" '*time-point 1*'
+        check_matches $mode "a(s) && (a(s); $WAIT)" "$WORD" '*time-point 1*'
+        check_matches $mode "(a(s); $WAIT; $WAIT) && (a(s); $WAIT)" "$WORD" '*time-point 1*'
         check_matches $mode "(a(s); $WAIT) && (a(s); $WAIT)" "$WORD" '*time-point 1*'
         [ "$(grep -c '@' <<< "$output")" -eq 1 ]
         # The conjunction can continue after one of them passes a final state
@@ -218,15 +218,24 @@ check_matches() {
     done
 }
 
-@test "conjunction does not delay unobservable transitions without timing constraints" {
+@test "conjunction of expressions finishing at different times" {
     U='unobservable( | 1 = 1)'
-    E="(a(s); $U; within (= 1) { $U }; $U)"
-    for mode in -b -d; do
-        for expr in "$E" "$E && $E" "$E && $E && $E"; do
-            check_matches $mode "$expr" 'a u 1' '@2.0*'
-            [ "$(grep -c '@' <<< "$output")" -eq 1 ]
+    for mode in -b -d -p; do
+        for expr in "within (= 2) { a(s); $U } && a(s)" "a(s) && within (= 2) { a(s); $U }" \
+            "all_of { a(s) } and { within (= 2) { a(s); $U } } and { a(s) }" "within (= 2) { (a(s); $U) && (a(s); $U) }"; do
+            check_matches $mode "$expr" 'a u 1' '@*'
+            check_matches $mode "$expr" 'a u 2' '@*'
+            check_matches $mode "$expr" 'a u 3'
         done
     done
+    # The match is at the later time
+    for mode in -b -d; do
+        check_matches $mode "within (= 2) { a(s); $U } && a(s)" 'a u 1' '@2.0*'
+        check_matches $mode "within (= 2) { a(s); $U } && within (= 3) { a(s); $U }" 'a u 1' '@3.0*'
+        [ "$(grep -c '@' <<< "$output")" -eq 1 ]
+    done
+    # The timing parameter p is A
+    check_matches -p "within (= p) { a(s); $U } && within (<= 3) { a(s) }" 'a u 2' '*A >= 2*'
 }
 
 @test "unobservable transitions with inequalities" {

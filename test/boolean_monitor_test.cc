@@ -243,13 +243,10 @@ BOOST_AUTO_TEST_CASE(unobservableTransitions)
   };
   check({wait, 0}, {0}, {1});
   check({0, wait, wait, 0}, {0, wait, 0}, {3});
-  // Both of them must finish at the same time
-  check({0, wait}, {0}, {});
-  check({0, wait, wait}, {0, wait}, {});
   check({0, wait}, {0, wait}, {2});
-  // An unobservable transition without timing constraints is not delayed by the other
-  check({0, immediate, wait, immediate}, {0, immediate, wait, immediate}, {2});
-  check({0, immediate}, {0, wait}, {});
+  // The match is when the later one finishes
+  check({0, wait}, {0}, {2});
+  check({0, wait, wait}, {0, wait}, {3});
 }
 
 BOOST_AUTO_TEST_CASE(lowerBoundOfUnobservableTransition)

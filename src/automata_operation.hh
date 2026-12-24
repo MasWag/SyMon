@@ -8,7 +8,6 @@
 #include <memory>
 #include <ostream>
 #include <ppl.hh>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -43,10 +42,11 @@ disjunction(TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint,
  * @note We assume that the string and number variables and timing parameters are global,
  *       i.e., they are shared between the two automata. In contrast, the clock variables are local to each automaton.
  * @note For each event, both guards are evaluated first, and then the left and right updates are executed in this order.
- * @note An unobservable transition moves only one of the automata. Since both automata must finish at the same time, we
- *       use one more clock variable for each automaton for the time since its latest transition.
- * @note Without timing parameters, the monitors take an unobservable transition immediately unless its guard has an
- *       equality constraint. We use the same clock variables so that the other automaton does not delay it.
+ * @note This is the standard product construction for timed automata with unobservable transitions: both automata move
+ *       together by an observable transition, whereas only one of them moves by an unobservable transition. A state is
+ *       final if both of the states are final. The automata can reach their final states at different times. See, e.g.,
+ *       Definition 2 of Franck Cassez, "The Complexity of Codiagnosability for Discrete Event and Timed Systems"
+ *       (https://arxiv.org/abs/1004.2550).
  *
  * @param[in] left   The first (left-hand) timed automaton.
  * @param[in] right  The second (right-hand) timed automaton.
@@ -61,15 +61,7 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
   using StatePtr = std::shared_ptr<State>;
   // Create a new automaton for the intersection
   TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint, Update> result;
-  const auto hasUnobservable = [](const auto &automaton) {
-    return std::any_of(automaton.states.begin(), automaton.states.end(),
-                       [](const auto &state) { return state->next.find(unobservableActionID) != state->next.end(); });
-  };
-  const bool useLatestClocks = hasUnobservable(left) || hasUnobservable(right);
-  // The clock variables for the time since the latest transition of each automaton
-  const VariableID leftLatestClock = left.clockVariableSize + right.clockVariableSize;
-  const VariableID rightLatestClock = leftLatestClock + 1;
-  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize + (useLatestClocks ? 2 : 0);
+  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize;
   result.stringVariableSize = std::max(left.stringVariableSize, right.stringVariableSize);
   result.numberVariableSize = std::max(left.numberVariableSize, right.numberVariableSize);
   if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
@@ -77,31 +69,20 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
   }
   result.initialStates.reserve(left.initialStates.size() * right.initialStates.size());
 
-  // The kinds of the states of the product automaton
-  enum class Kind {
-    // It is final if both states are final
-    NORMAL,
-    // It is final and has no successors
-    ONLY_FINAL,
-    // It is not final even if both states are final
-    NON_FINAL
-  };
   // Create a map to hold the states of the product automaton
   std::unordered_map<State *, std::pair<StatePtr, StatePtr>> stateMap;
-  boost::unordered_map<std::tuple<State *, State *, int>, StatePtr> reverseStateMap;
+  boost::unordered_map<std::pair<State *, State *>, StatePtr> reverseStateMap;
   std::vector<StatePtr> waitingStates;
   waitingStates.reserve(left.states.size() * right.states.size());
   // Return the state of the product automaton. We create it if it does not exist
-  const auto getState = [&](const StatePtr &leftState, const StatePtr &rightState, Kind kind) {
-    auto &state = reverseStateMap[std::make_tuple(leftState.get(), rightState.get(), static_cast<int>(kind))];
+  const auto getState = [&](const StatePtr &leftState, const StatePtr &rightState) {
+    auto &state = reverseStateMap[std::make_pair(leftState.get(), rightState.get())];
     if (!state) {
-      state = std::make_shared<State>(kind != Kind::NON_FINAL && leftState->isMatch && rightState->isMatch);
+      state = std::make_shared<State>(leftState->isMatch && rightState->isMatch);
+      stateMap[state.get()] = {leftState, rightState};
       // The transitions do not own their targets
       result.states.push_back(state);
-      if (kind != Kind::ONLY_FINAL) {
-        stateMap[state.get()] = {leftState, rightState};
-        waitingStates.push_back(state);
-      }
+      waitingStates.push_back(state);
     }
     return state;
   };
@@ -109,25 +90,13 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
   // Adjust the guard of each automaton to the clock variables of the product automaton
   const auto liftGuard = [&](const TimingConstraint &guard, bool isLeft) {
     if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-      const std::size_t dimension = result.parameterSize + result.clockVariableSize;
       if (isLeft) {
-        return adjustDimension(guard, dimension);
+        return adjustDimension(guard, result.parameterSize + result.clockVariableSize);
       }
-      return adjustDimension(shift(adjustDimension(guard, result.parameterSize + right.clockVariableSize),
-                                   left.clockVariableSize, result.parameterSize),
-                             dimension);
+      return shift(adjustDimension(guard, result.parameterSize + right.clockVariableSize), left.clockVariableSize,
+                   result.parameterSize);
     } else {
       return isLeft ? guard : shift(guard, left.clockVariableSize);
-    }
-  };
-  // The guard that the clock variable is zero
-  const auto isZero = [&](VariableID clock) {
-    if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-      TimingConstraint guard(result.parameterSize + result.clockVariableSize);
-      guard.add_constraint(Parma_Polyhedra_Library::Variable(result.parameterSize + clock) == 0);
-      return guard;
-    } else {
-      return TimingConstraint{ConstraintMaker(clock) == 0};
     }
   };
   // Append the clock variables reset by a transition of one of the automata
@@ -135,16 +104,13 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
     for (const VariableID var: transition.resetVars) {
       resetVars.push_back(isLeft ? var : var + left.clockVariableSize);
     }
-    if (useLatestClocks) {
-      resetVars.push_back(isLeft ? leftLatestClock : rightLatestClock);
-    }
   };
   const auto append = [](auto &to, const auto &from) { to.insert(to.end(), from.begin(), from.end()); };
 
   // Create the initial states of the product automaton
   for (const auto &leftInitial: left.initialStates) {
     for (const auto &rightInitial: right.initialStates) {
-      result.initialStates.push_back(getState(leftInitial, rightInitial, Kind::NORMAL));
+      result.initialStates.push_back(getState(leftInitial, rightInitial));
     }
   }
 
@@ -171,7 +137,7 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
           appendResetVars(transition.resetVars, leftTransition, true);
           appendResetVars(transition.resetVars, rightTransition, false);
           transition.guard = liftGuard(leftTransition.guard, true) && liftGuard(rightTransition.guard, false);
-          transition.target = getState(leftTransition.target.lock(), rightTransition.target.lock(), Kind::NORMAL);
+          transition.target = getState(leftTransition.target.lock(), rightTransition.target.lock());
           currentState->next[label].push_back(std::move(transition));
         }
       }
@@ -189,29 +155,9 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
         transition.resetVars.clear();
         appendResetVars(transition.resetVars, original, isLeft);
         transition.guard = liftGuard(original.guard, isLeft);
-        if constexpr (!std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-          // Guards with a lower bound but no equality are not supported by the monitors. We keep them to be rejected
-          if (!hasEquality(original.guard) && !hasLowerBound(original.guard)) {
-            transition.guard = transition.guard && isZero(isLeft ? leftLatestClock : rightLatestClock);
-          }
-        }
-        const auto leftTarget = isLeft ? original.target.lock() : leftState;
-        const auto rightTarget = isLeft ? rightState : original.target.lock();
-        auto &transitions = currentState->next[unobservableActionID];
-        if (!leftTarget->isMatch || !rightTarget->isMatch) {
-          transition.target = getState(leftTarget, rightTarget, Kind::NORMAL);
-          transitions.push_back(std::move(transition));
-          continue;
-        }
-        // It is a match only if the other automaton finished at the same time
-        Transition finalTransition = transition;
-        finalTransition.guard = transition.guard && isZero(isLeft ? rightLatestClock : leftLatestClock);
-        finalTransition.target = getState(leftTarget, rightTarget, Kind::ONLY_FINAL);
-        transitions.push_back(std::move(finalTransition));
-        if (!leftTarget->next.empty() || !rightTarget->next.empty()) {
-          transition.target = getState(leftTarget, rightTarget, Kind::NON_FINAL);
-          transitions.push_back(std::move(transition));
-        }
+        const auto target = original.target.lock();
+        transition.target = isLeft ? getState(target, rightState) : getState(leftState, target);
+        currentState->next[unobservableActionID].push_back(std::move(transition));
       }
     }
   }

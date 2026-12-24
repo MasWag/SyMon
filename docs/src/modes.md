@@ -112,8 +112,8 @@ within (= 2) {
 In the Boolean and data-parametric modes, `unobservable` is taken immediately
 unless its time is given by `=`, such as in `within (= 2)`. A lower bound without `=`,
 such as `within (>= 2) { unobservable() }`, is supported only in the parametric mode.
-Also, in these two modes, `=` outside of a conjunction does not give the time of
-`unobservable` inside it: write `within (= 2)` in each side of `&&`, not around it.
+In a conjunction, this is after any transition of the conjunction, including
+`unobservable` in the other expression.
 
 Developer note: internally, SyMon represents unobservable transitions with
 action id `127`.
