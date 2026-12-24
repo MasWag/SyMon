@@ -36,9 +36,9 @@ jobs:
           cmake --build build -t unit_test
           ./build/unit_test
 
-  jammy:
-    name: Ubuntu Jammy (22.04)
-    runs-on: ubuntu-22.04
+  resolute:
+    name: Ubuntu Resolute (26.04)
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,13 +50,8 @@ jobs:
             libboost-all-dev \
             cmake \
             libgmp-dev \
+            libtree-sitter-dev \
             git
-      - name: Install tree-sitter (>= 0.21.0)
-        run: |
-          git clone https://github.com/tree-sitter/tree-sitter.git /tmp/tree-sitter
-          git -C /tmp/tree-sitter checkout v0.21.0
-          make -C /tmp/tree-sitter
-          sudo make -C /tmp/tree-sitter install
       - run: |
           git clone https://github.com/maswag/tree-sitter-symon.git /tmp/tree-sitter-symon
           cmake -B /tmp/tree-sitter-symon/build -S /tmp/tree-sitter-symon
@@ -98,9 +93,9 @@ jobs:
           cmake --build build -t unit_test
           ./build/unit_test
 
-  jammy-arm:
-    name: Ubuntu Jammy ARM
-    runs-on: ubuntu-22.04-arm
+  resolute-arm:
+    name: Ubuntu Resolute ARM
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,13 +107,8 @@ jobs:
             libboost-all-dev \
             cmake \
             libgmp-dev \
+            libtree-sitter-dev \
             git
-      - name: Install tree-sitter (>= 0.21.0)
-        run: |
-          git clone https://github.com/tree-sitter/tree-sitter.git /tmp/tree-sitter
-          git -C /tmp/tree-sitter checkout v0.21.0
-          make -C /tmp/tree-sitter
-          sudo make -C /tmp/tree-sitter install
       - run: |
           git clone https://github.com/maswag/tree-sitter-symon.git /tmp/tree-sitter-symon
           cmake -B /tmp/tree-sitter-symon/build -S /tmp/tree-sitter-symon
@@ -128,6 +118,23 @@ jobs:
           cmake -S . -B build
           cmake --build build -t unit_test
           ./build/unit_test
+
+  macos27:
+    name: macOS 27
+    runs-on: xcode-27 # The label of the macOS 27 image
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: |
+          brew update && brew uninstall cmake && brew install boost gmp cmake ppl tree-sitter
+          brew install --HEAD maswag/scientific/tree-sitter-symon
+      - run: |
+          mkdir -p build
+          cd build
+          cmake ..
+          make unit_test
+          ./unit_test
 
   tahoe:
     name: macOS Tahoe (26)
@@ -149,23 +156,6 @@ jobs:
   sequoia:
     name: macOS Sequoia (15)
     runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - run: |
-          brew update && brew uninstall cmake && brew install boost gmp cmake ppl tree-sitter
-          brew install --HEAD maswag/scientific/tree-sitter-symon
-      - run: |
-          mkdir -p build
-          cd build
-          cmake ..
-          make unit_test
-          ./unit_test
-
-  sonoma:
-    name: macOS Sonoma (14)
-    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
         with:
