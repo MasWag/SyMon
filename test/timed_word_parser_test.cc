@@ -1,6 +1,7 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/mpl/list.hpp>
 #include <sstream>
+#include "../src/ppl_rational.hh"
 #include "../src/timed_word_parser.hh"
 
 BOOST_AUTO_TEST_SUITE(TimedWordParserTest)
@@ -80,6 +81,69 @@ BOOST_AUTO_TEST_CASE(skipUndefinedAction)
   BOOST_CHECK_EQUAL(event.numbers.front(), 300);
   BOOST_CHECK_EQUAL(event.timestamp, 20);
   BOOST_TEST(!parser.parse(event));
+}
+
+struct MalformedWordFixture {
+  // Parse all the events and return the error message
+  static std::string parseAll(const std::string &word, UnknownEventPolicy policy = UnknownEventPolicy::WARN) {
+    std::stringstream sigStream("withdraw\t1\t1\nend\t0\t0\n");
+    std::stringstream wordStream(word);
+    Signature sig(sigStream);
+    TimedWordParser<double> parser{wordStream, sig, policy};
+    TimedWordEvent<double> event;
+    try {
+      while (parser.parse(event)) {
+      }
+    } catch (const TimedWordParseError &e) {
+      return e.what();
+    }
+    return "";
+  }
+};
+
+BOOST_FIXTURE_TEST_CASE(malformedWords, MalformedWordFixture)
+{
+  const std::string first = "withdraw Alice 1 10\n";
+  const std::string fields = "line 2: event withdraw must have 1 string(s), 1 number(s), and a timestamp, but ";
+  BOOST_CHECK_EQUAL(parseAll(first + "withdraw Bob 20\n"), fields + "2 field(s) are given");
+  BOOST_CHECK_EQUAL(parseAll(first + "withdraw Bob Smith 2 20\n"), fields + "4 field(s) are given");
+  BOOST_CHECK_EQUAL(parseAll(first + "withdraw Bob two 20\n"), "line 2: invalid number two");
+  BOOST_CHECK_EQUAL(parseAll(first + "withdraw Bob 2x 20\n"), "line 2: invalid number 2x");
+  BOOST_CHECK_EQUAL(parseAll(first + "withdraw Bob nan 20\n"), "line 2: invalid number nan");
+  BOOST_CHECK_EQUAL(parseAll(first + "end now\n"), "line 2: invalid timestamp now");
+  BOOST_CHECK_EQUAL(parseAll(first + "end 9\n"), "line 2: timestamp 9 is smaller than that of the previous event");
+  BOOST_CHECK_EQUAL(parseAll("end -1\n"), "line 1: timestamp -1 is smaller than 0");
+  BOOST_CHECK_EQUAL(parseAll(first + "deposit Bob 2 20\n", UnknownEventPolicy::ERROR),
+                    "line 2: undefined event deposit");
+}
+
+BOOST_FIXTURE_TEST_CASE(wellFormedWords, MalformedWordFixture)
+{
+  // Equal timestamps, blank lines, CRLF, and an exponent are allowed
+  BOOST_CHECK_EQUAL(parseAll("withdraw Alice 1 10\n\nend 10\r\n  \nwithdraw Bob -1.5e-3 1e1\n"), "");
+}
+
+BOOST_AUTO_TEST_CASE(expandDecimalTest)
+{
+  BOOST_CHECK_EQUAL(expandDecimal("1.5").value(), "1.5");
+  BOOST_CHECK_EQUAL(expandDecimal("-.2").value(), "-.2");
+  BOOST_CHECK_EQUAL(expandDecimal("1.5e-3").value(), "0.0015");
+  BOOST_CHECK_EQUAL(expandDecimal("-12.5E1").value(), "-125");
+  BOOST_CHECK_EQUAL(expandDecimal("1.25e+4").value(), "12500");
+  BOOST_CHECK_EQUAL(expandDecimal("12345e-2").value(), "123.45");
+  for (const std::string text: {"", "-", ".", "e3", "1e", "1e-", "1.2.3", "1e5000", "1/3", "0x10", "inf"}) {
+    BOOST_TEST(!expandDecimal(text).has_value(), text);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(exactRational)
+{
+  PPLRational result;
+  BOOST_TEST(parseDecimal("6.9e-05", result));
+  BOOST_TEST((result == PPLRational(69, 1000000)));
+  BOOST_TEST((PPLRational(1, 3) < PPLRational(1, 2)));
+  BOOST_TEST((PPLRational(-1, 2) < PPLRational(-1, 3)));
+  BOOST_TEST(!(PPLRational(1, 2) < PPLRational(2, 4)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -195,3 +195,8 @@ static inline bool operator==(const PPLRational &lhs, const int &rhs) {
 static inline bool operator==(const int &lhs, const PPLRational &rhs) {
   return rhs == lhs;
 }
+
+static inline bool operator<(const PPLRational &lhs, const PPLRational &rhs) {
+  // The denominators are positive because PPLRational is always reduced.
+  return lhs.getNumerator() * rhs.getDenominator() < rhs.getNumerator() * lhs.getDenominator();
+}

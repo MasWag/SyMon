@@ -27,6 +27,8 @@ Usage
 **-b**, **-boolean** non-parametric and Boolean mode (default). <br />
 **-d**, **-dataparametric** data-parametric mode. <br />
 **-p**, **-parametric** fully parametric mode. <br />
+**--unknown-events** *warn|error* Skip events that are not in the signature with a warning (default), or reject the timed word. <br />
+**-V**, **--version** Print the version. <br />
 
 Example
 -------
@@ -98,6 +100,22 @@ For example, the following signature shows that:
 open	1	0
 put	1	1
 ```
+
+The format of the timed word
+----------------------------
+
+Each line has one event: its name, its strings, its numbers, and its timestamp, separated by white spaces. For the signature above, the following is a timed word.
+
+```
+open	file1	0.5
+put	file1	10	1.25
+```
+
+- Strings cannot contain white spaces.
+- Numbers and timestamps are decimal numbers, such as `10`, `-0.5`, and `1.5e-3`.
+- Timestamps must be nonnegative and nondecreasing. Events can have the same timestamp.
+
+If a line is malformed, SyMon reports the line, and exits with status 1. The matches found before the line are still printed.
 
 How to make compile_commands.json
 ---------------------------------

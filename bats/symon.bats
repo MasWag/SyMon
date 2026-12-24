@@ -92,3 +92,35 @@ assert_example_output() {
 @test "decimal_inputs" {
     assert_example_output "-dnf" "${EXAMPLE_DIR}/decimal_inputs.symon"
 }
+
+@test "malformed timed word" {
+    SPEC="${EXAMPLE_DIR}/copy/copy.symon"
+    run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'update x 100 1\nupdate y 2'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"line 2: event update must have"* ]]
+}
+
+@test "unknown events" {
+    SPEC="${EXAMPLE_DIR}/copy/copy.symon"
+    run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'foo 1'
+    [ "$status" -eq 0 ]
+    run "${BUILD_DIR}/symon" -nf "$SPEC" --unknown-events error <<< $'foo 1'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"line 1: undefined event foo"* ]]
+}
+
+@test "each match is in one line" {
+    # A specification with two matches at different events
+    SPEC=$(mktemp)
+    printf 'var { saved: number; }\nsignature a { n: number; }\na(n | | saved := n)+\n' > "$SPEC"
+    "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'a 1 1\na 2 2' > "$SPEC.out"
+    [ "$(grep -c '^@' "$SPEC.out")" -eq 2 ]
+    [ "$(wc -l < "$SPEC.out")" -eq 2 ]
+    rm -f "$SPEC" "$SPEC.out"
+}
+
+@test "version" {
+    run "${BUILD_DIR}/symon" -V
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "SyMon 0.0.2" ]
+}
