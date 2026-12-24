@@ -50,6 +50,25 @@ BOOST_AUTO_TEST_SUITE(SymonParserTests)
             BOOST_CHECK_EQUAL(automaton.clockVariableSize, 1);
         }
 
+        BOOST_AUTO_TEST_CASE(names) {
+            SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
+            // The arguments of the actions must not change the names of the fields.
+            const std::string content = "var {a: string; b: string; c: number;} "
+                                        "signature update {id: string;value: number;} update(x, y); update(value, id)";
+            parser.parse(content);
+            const Signature signature = parser.makeSignature();
+            BOOST_REQUIRE_EQUAL(signature.getFieldNames("update").strings.size(), 1);
+            BOOST_CHECK_EQUAL(signature.getFieldNames("update").strings[0], "id");
+            BOOST_REQUIRE_EQUAL(signature.getFieldNames("update").numbers.size(), 1);
+            BOOST_CHECK_EQUAL(signature.getFieldNames("update").numbers[0], "value");
+            const VariableNames names = parser.getVariableNames();
+            BOOST_REQUIRE_EQUAL(names.strings.size(), 2);
+            BOOST_CHECK_EQUAL(names.strings[1], "b");
+            BOOST_REQUIRE_EQUAL(names.numbers.size(), 1);
+            BOOST_CHECK_EQUAL(names.numbers[0], "c");
+            BOOST_CHECK_EQUAL(names.parameters.size(), 0);
+        }
+
         BOOST_AUTO_TEST_CASE(atomic) {
             SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
             const std::string content = "signature update {id: string;value: number;} update(id, value)";
@@ -979,25 +998,6 @@ BOOST_AUTO_TEST_SUITE(SymonParserTests)
             BOOST_CHECK_EQUAL(automaton.states[2]->next[1].front().guard.front().x, VariableID{0});
             BOOST_CHECK_EQUAL(automaton.states[2]->next[1].front().guard.front().odr, TimingConstraint::Order::gt);
             BOOST_CHECK_EQUAL(automaton.states[2]->next[1].front().guard.front().c, 5);
-        }
-
-        BOOST_AUTO_TEST_CASE(names) {
-            SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
-            // The arguments of the actions must not change the names of the fields.
-            const std::string content = "var {a: string; b: string; c: number;} "
-                                        "signature update {id: string;value: number;} update(x, y); update(value, id)";
-            parser.parse(content);
-            const Signature signature = parser.makeSignature();
-            BOOST_REQUIRE_EQUAL(signature.getFieldNames("update").strings.size(), 1);
-            BOOST_CHECK_EQUAL(signature.getFieldNames("update").strings[0], "id");
-            BOOST_REQUIRE_EQUAL(signature.getFieldNames("update").numbers.size(), 1);
-            BOOST_CHECK_EQUAL(signature.getFieldNames("update").numbers[0], "value");
-            const VariableNames names = parser.getVariableNames();
-            BOOST_REQUIRE_EQUAL(names.strings.size(), 2);
-            BOOST_CHECK_EQUAL(names.strings[1], "b");
-            BOOST_REQUIRE_EQUAL(names.numbers.size(), 1);
-            BOOST_CHECK_EQUAL(names.numbers[0], "c");
-            BOOST_CHECK_EQUAL(names.parameters.size(), 0);
         }
 
     BOOST_AUTO_TEST_SUITE_END() // NonSymbolicTests
