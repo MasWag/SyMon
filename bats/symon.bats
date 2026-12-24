@@ -100,6 +100,30 @@ assert_example_output() {
     [[ "$output" == *"Error: stdin: line 2: event update must have"* ]]
 }
 
+@test "tiny timestamp" {
+    run "${BUILD_DIR}/symon" -pnf "${EXAMPLE_DIR}/non_integer/parametric.symon" <<< $'ping 12 0\nping 12 1e-309'
+    [ "$status" -eq 0 ]
+}
+
+@test "no matches after a malformed line" {
+    # With an unobservable transition, there is a match after the last event
+    SPEC="${EXAMPLE_DIR}/unobservable_boolean.symon"
+    for mode in -b -d -p; do
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" <<< $'ping 5 1\nping 5 3'
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"@"* ]]
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" <<< $'ping 5 1\nping 5 3\nping bad 4'
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: stdin: line 3: invalid number bad" ]
+    done
+}
+
+@test "read error" {
+    run "${BUILD_DIR}/symon" -nf "${EXAMPLE_DIR}/copy/copy.symon" < "${EXAMPLE_DIR}"
+    [ "$status" -eq 1 ]
+    [ "$output" = "Error: stdin: line 1: failed to read the timed word" ]
+}
+
 @test "unknown events" {
     SPEC="${EXAMPLE_DIR}/copy/copy.symon"
     run "${BUILD_DIR}/symon" -nf "$SPEC" <<< $'foo 1'

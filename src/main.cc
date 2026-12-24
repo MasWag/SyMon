@@ -107,6 +107,9 @@ int execute(const std::string &timedAutomatonFileName, const std::string &signat
   try {
     timedWordSubject.parseAndSubjectAll();
   } catch (const TimedWordParseError &e) {
+    // The monitor explores the unobservable transitions at the end of the timed word in its destructor. We must not
+    // report such matches because the timed word did not end here.
+    monitor->deleteObserver(printer);
     std::cout.flush();
     std::cerr << "Error: " << timedWordFileName.c_str() << ": " << e.what() << std::endl;
     return 1;

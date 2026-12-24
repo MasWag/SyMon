@@ -114,6 +114,7 @@ put	file1	10	1.25
 - Strings cannot contain white spaces.
 - Numbers and timestamps are decimal numbers, such as `10`, `-0.5`, and `1.5e-3`.
 - Timestamps must be nonnegative and nondecreasing. Events can have the same timestamp.
+- The order of the timestamps is always checked exactly. However, the timestamps in the Boolean and data-parametric modes and the numbers in the Boolean mode are rounded to double-precision floating-point numbers for monitoring. For example, nanoseconds in UNIX time are lost. Use the parametric mode or subtract an offset if you need them.
 
 If a line is malformed, SyMon reports the line, and exits with status 1. The matches found before the line are still printed.
 
