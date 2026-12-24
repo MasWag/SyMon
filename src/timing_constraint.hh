@@ -114,33 +114,54 @@ static bool eval(const TimingValuation &clockValuation, const std::vector<Timing
 }
 
 /*!
+  @brief Return if the guard has an equality constraint
+ */
+static bool hasEquality(const std::vector<TimingConstraint> &guard) {
+  return std::any_of(guard.begin(), guard.end(),
+                     [](const TimingConstraint &g) { return g.odr == TimingConstraint::Order::eq; });
+}
+
+/*!
+  @brief Return if the guard has a lower bound of a clock variable
+
+  @note Equality constraints are not considered as lower bounds.
+ */
+static bool hasLowerBound(const std::vector<TimingConstraint> &guard) {
+  return std::any_of(guard.begin(), guard.end(), [](const TimingConstraint &g) {
+    return g.odr == TimingConstraint::Order::gt || g.odr == TimingConstraint::Order::ge;
+  });
+}
+
+/*!
   @brief Calculate the difference needed to satisfy all equality timing constraints in the guard.
 
   Compute the time increment that satisfies all equality guards x == c under the given clock valuation.
-  Returns 0.0 if the guard is empty,
-  std::nullopt if equalities imply different increments or a negative increment,
-  and throws if any non-equality constraint is present.
+  Returns 0.0 if the guard has no equality constraints, and
+  std::nullopt if equalities imply different increments or a negative increment.
 
+  @note The inequality constraints are not considered. They must be checked after the time increment.
 */
 static std::optional<double> diff(const TimingValuation &clockValuation, const std::vector<TimingConstraint> &guard) {
   std::optional<double> result = std::nullopt;
-  for (auto&& g: guard) {
-    if(g.odr != TimingConstraint::Order::eq) {
-      throw std::runtime_error("TimingConstraint: unsupported guard with inequality constraints on unobservable transition");
+  for (const auto &g: guard) {
+    if (g.odr != TimingConstraint::Order::eq) {
+      continue;
     }
-    auto timeDiff = g.c - clockValuation.at(g.x);
+    const auto timeDiff = g.c - clockValuation.at(g.x);
 
     if (!result) {
       result = timeDiff;
-    } else if(*result != timeDiff) {
+    } else if (*result != timeDiff) {
       return std::nullopt;
     }
   }
-  if (!result)
+  if (!result) {
     result = 0.0;
+  }
   // We cannot go back to the past
-  if (*result < 0)
+  if (*result < 0) {
     return std::nullopt;
+  }
   return result;
 }
 

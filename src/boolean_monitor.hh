@@ -22,6 +22,7 @@ namespace NonSymbolic {
   class BooleanMonitor : public SingleSubject<BooleanMonitorResult<Number>>, public Observer<TimedWordEvent<Number>> {
   public:
     BooleanMonitor(const NonParametricTA<Number> &automaton) : automaton(automaton) {
+      checkUnobservableTransitions(automaton);
       configurations.clear();
       // configurations.reserve(automaton.initialStates.size());
       std::vector<double> initCVal(automaton.clockVariableSize);

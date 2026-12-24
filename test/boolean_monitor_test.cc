@@ -194,7 +194,10 @@ BOOST_AUTO_TEST_SUITE(BooleanMonitorConjunctionTest)
 using TA = NonParametricTA<int>;
 using TAState = NonParametricTAState<int>;
 
-// Make an automaton for the given sequence of actions, where each unobservable action takes one time unit
+// An unobservable action without timing constraints
+static constexpr Action immediate = -1;
+
+// Make an automaton for the given sequence of actions, where each unobservableActionID takes one time unit
 static TA makeSequence(const std::vector<Action> &actions) {
   TA automaton;
   automaton.clockVariableSize = 1;
@@ -206,7 +209,8 @@ static TA makeSequence(const std::vector<Action> &actions) {
     if (actions[i] == unobservableActionID) {
       guard.push_back(ConstraintMaker(0) == 1);
     }
-    automaton.states[i]->next[actions[i]].push_back({{}, {}, {}, {0}, guard, automaton.states[i + 1]});
+    const Action action = actions[i] == immediate ? unobservableActionID : actions[i];
+    automaton.states[i]->next[action].push_back({{}, {}, {}, {0}, guard, automaton.states[i + 1]});
   }
   return automaton;
 }
@@ -243,6 +247,21 @@ BOOST_AUTO_TEST_CASE(unobservableTransitions)
   check({0, wait}, {0}, {});
   check({0, wait, wait}, {0, wait}, {});
   check({0, wait}, {0, wait}, {2});
+  // An unobservable transition without timing constraints is not delayed by the other
+  check({0, immediate, wait, immediate}, {0, immediate, wait, immediate}, {2});
+  check({0, immediate}, {0, wait}, {});
+}
+
+BOOST_AUTO_TEST_CASE(lowerBoundOfUnobservableTransition)
+{
+  auto automaton = makeSequence({immediate});
+  auto &guard = automaton.states[0]->next[unobservableActionID].front().guard;
+  guard = {ConstraintMaker(0) <= 1};
+  BOOST_CHECK_NO_THROW(NonSymbolic::BooleanMonitor<int>{automaton});
+  guard = {ConstraintMaker(0) >= 1};
+  BOOST_CHECK_THROW(NonSymbolic::BooleanMonitor<int>{automaton}, std::runtime_error);
+  guard = {ConstraintMaker(0) >= 1, ConstraintMaker(0) == 1};
+  BOOST_CHECK_NO_THROW(NonSymbolic::BooleanMonitor<int>{automaton});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

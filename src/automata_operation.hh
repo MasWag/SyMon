@@ -44,7 +44,9 @@ disjunction(TimedAutomaton<StringConstraint, NumberConstraint, TimingConstraint,
  *       i.e., they are shared between the two automata. In contrast, the clock variables are local to each automaton.
  * @note For each event, both guards are evaluated first, and then the left and right updates are executed in this order.
  * @note An unobservable transition moves only one of the automata. Since both automata must finish at the same time, we
- *       use one more clock variable for each automaton for the time since its latest arrival at a final state.
+ *       use one more clock variable for each automaton for the time since its latest transition.
+ * @note Without timing parameters, the monitors take an unobservable transition immediately unless its guard has an
+ *       equality constraint. We use the same clock variables so that the other automaton does not delay it.
  *
  * @param[in] left   The first (left-hand) timed automaton.
  * @param[in] right  The second (right-hand) timed automaton.
@@ -63,11 +65,11 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
     return std::any_of(automaton.states.begin(), automaton.states.end(),
                        [](const auto &state) { return state->next.find(unobservableActionID) != state->next.end(); });
   };
-  const bool useFinalClocks = hasUnobservable(left) || hasUnobservable(right);
-  // The clock variables for the time since the latest arrival at a final state
-  const VariableID leftFinalClock = left.clockVariableSize + right.clockVariableSize;
-  const VariableID rightFinalClock = leftFinalClock + 1;
-  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize + (useFinalClocks ? 2 : 0);
+  const bool useLatestClocks = hasUnobservable(left) || hasUnobservable(right);
+  // The clock variables for the time since the latest transition of each automaton
+  const VariableID leftLatestClock = left.clockVariableSize + right.clockVariableSize;
+  const VariableID rightLatestClock = leftLatestClock + 1;
+  result.clockVariableSize = left.clockVariableSize + right.clockVariableSize + (useLatestClocks ? 2 : 0);
   result.stringVariableSize = std::max(left.stringVariableSize, right.stringVariableSize);
   result.numberVariableSize = std::max(left.numberVariableSize, right.numberVariableSize);
   if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
@@ -133,8 +135,8 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
     for (const VariableID var: transition.resetVars) {
       resetVars.push_back(isLeft ? var : var + left.clockVariableSize);
     }
-    if (useFinalClocks && transition.target.lock()->isMatch) {
-      resetVars.push_back(isLeft ? leftFinalClock : rightFinalClock);
+    if (useLatestClocks) {
+      resetVars.push_back(isLeft ? leftLatestClock : rightLatestClock);
     }
   };
   const auto append = [](auto &to, const auto &from) { to.insert(to.end(), from.begin(), from.end()); };
@@ -187,6 +189,12 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
         transition.resetVars.clear();
         appendResetVars(transition.resetVars, original, isLeft);
         transition.guard = liftGuard(original.guard, isLeft);
+        if constexpr (!std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
+          // Guards with a lower bound but no equality are not supported by the monitors. We keep them to be rejected
+          if (!hasEquality(original.guard) && !hasLowerBound(original.guard)) {
+            transition.guard = transition.guard && isZero(isLeft ? leftLatestClock : rightLatestClock);
+          }
+        }
         const auto leftTarget = isLeft ? original.target.lock() : leftState;
         const auto rightTarget = isLeft ? rightState : original.target.lock();
         auto &transitions = currentState->next[unobservableActionID];
@@ -197,7 +205,7 @@ conjunction(const TimedAutomaton<StringConstraint, NumberConstraint, TimingConst
         }
         // It is a match only if the other automaton finished at the same time
         Transition finalTransition = transition;
-        finalTransition.guard = transition.guard && isZero(isLeft ? rightFinalClock : leftFinalClock);
+        finalTransition.guard = transition.guard && isZero(isLeft ? rightLatestClock : leftLatestClock);
         finalTransition.target = getState(leftTarget, rightTarget, Kind::ONLY_FINAL);
         transitions.push_back(std::move(finalTransition));
         if (!leftTarget->next.empty() || !rightTarget->next.empty()) {

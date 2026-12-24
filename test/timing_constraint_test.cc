@@ -30,6 +30,9 @@ BOOST_AUTO_TEST_SUITE(TimingConstraintTest)
         const std::vector<TimingConstraint> guard = {ConstraintMaker(0) == 2};
         BOOST_CHECK(diff({0.5}, guard) == std::optional<double>(1.5));
         BOOST_CHECK(diff({2}, guard) == std::optional<double>(0));
+        // Inequalities are not considered
+        BOOST_CHECK(diff({0.5, 0}, {ConstraintMaker(0) == 2, ConstraintMaker(1) <= 1}) == std::optional<double>(1.5));
+        BOOST_CHECK(diff({0.5}, {ConstraintMaker(0) <= 2}) == std::optional<double>(0));
         // We cannot go back to the past
         BOOST_CHECK(diff({3}, guard) == std::nullopt);
     }

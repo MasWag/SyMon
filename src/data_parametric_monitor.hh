@@ -29,6 +29,7 @@ class DataParametricMonitor : public SingleSubject<DataParametricMonitorResult>,
                               public Observer<TimedWordEvent<PPLRational>> {
 public:
   explicit DataParametricMonitor(const DataParametricTA &automaton) : automaton(automaton) {
+    checkUnobservableTransitions(automaton);
     configurations.clear();
     // configurations.reserve(automaton.initialStates.size());
     std::vector<double> initCVal(automaton.clockVariableSize);

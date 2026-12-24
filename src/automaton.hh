@@ -3,6 +3,7 @@
 #include <boost/unordered_map.hpp>
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "common_types.hh"
@@ -155,6 +156,31 @@ using DataParametricTA = TimedAutomaton<Symbolic::StringConstraint, Symbolic::Nu
                                         std::vector<TimingConstraint>, Symbolic::Update>;
 using DataParametricTAState = AutomatonState<Symbolic::StringConstraint, Symbolic::NumberConstraint,
                                              std::vector<TimingConstraint>, Symbolic::Update>;
+
+/*!
+  @brief Check that the monitors without timing parameters can handle the unobservable transitions
+
+  These monitors take an unobservable transition immediately unless its guard has an equality constraint. Therefore, they
+  cannot wait until a lower bound is satisfied.
+
+  @throw std::runtime_error If there is an unobservable transition with a lower bound but no equality constraints
+ */
+template <typename StringConstraint, typename NumberConstraint, typename Update>
+void checkUnobservableTransitions(
+    const TimedAutomaton<StringConstraint, NumberConstraint, std::vector<TimingConstraint>, Update> &automaton) {
+  for (const auto &state: automaton.states) {
+    const auto it = state->next.find(unobservableActionID);
+    if (it == state->next.end()) {
+      continue;
+    }
+    for (const auto &transition: it->second) {
+      if (hasLowerBound(transition.guard) && !hasEquality(transition.guard)) {
+        throw std::runtime_error("an unobservable transition with > or >= in within but without = is supported only in "
+                                 "the parametric mode");
+      }
+    }
+  }
+}
 
 #include "parametric_timing_constraint.hh"
 

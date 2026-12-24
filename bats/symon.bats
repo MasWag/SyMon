@@ -218,6 +218,39 @@ check_matches() {
     done
 }
 
+@test "conjunction does not delay unobservable transitions without timing constraints" {
+    U='unobservable( | 1 = 1)'
+    E="(a(s); $U; within (= 1) { $U }; $U)"
+    for mode in -b -d; do
+        for expr in "$E" "$E && $E" "$E && $E && $E"; do
+            check_matches $mode "$expr" 'a u 1' '@2.0*'
+            [ "$(grep -c '@' <<< "$output")" -eq 1 ]
+        done
+    done
+}
+
+@test "unobservable transitions with inequalities" {
+    U='unobservable( | 1 = 1)'
+    CONJ="(within (= 1) { $U }; a(s)) && a(s)"
+    for mode in -b -d -p; do
+        check_matches $mode "within (<= 3) { $CONJ }" 'a u 2' '*time-point 0*'
+        check_matches $mode "within (<= 3) { $CONJ }" 'a u 4'
+        check_matches $mode "within (> 1) { $CONJ }" 'a u 2' '*time-point 0*'
+    done
+    # The time of an unobservable transition is not unique
+    SPEC=$(mktemp)
+    printf 'signature a { }\nwithin (>= 2) { a(); %s }\n' "$U" > "$SPEC"
+    for mode in -b -d; do
+        run "${BUILD_DIR}/symon" $mode -nf "$SPEC" <<< 'a 1'
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: $SPEC: an unobservable transition with > or >= in within but without = is supported only in the parametric mode" ]
+    done
+    run "${BUILD_DIR}/symon" -pnf "$SPEC" <<< 'a 1'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"@"* ]]
+    rm -f "$SPEC"
+}
+
 @test "conjunction executes the left and right updates in this order" {
     EXPR='(a(s | | n := 0); b(s | | n := n + 1)) && (a(s); b(s | | n := n + 2))'
     check_matches -b "$EXPR" $'a u 1\nb v 3' '*x0 == 3*'
