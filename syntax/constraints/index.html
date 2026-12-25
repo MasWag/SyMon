@@ -905,7 +905,7 @@
 </tr>
 <tr>
 <td><code>n &lt;&gt; m</code></td>
-<td>numeric disequality</td>
+<td>numeric disequality (only in the Boolean mode)</td>
 </tr>
 <tr>
 <td><code>n &gt;= m</code></td>
@@ -920,7 +920,10 @@
 <p>Numeric expressions may use identifiers, numbers, parentheses, <code>+</code>, and <code>-</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>amount + fee &lt;= limit - 1
 </span></code></pre></div>
-<p>Numbers may be integers or decimals, with an optional leading <code>-</code>.</p>
+<p>Numbers may be integers or decimals, with an optional leading <code>-</code>. Decimals are
+exact in the data-parametric and parametric modes. In the Boolean mode, they are
+double-precision floating-point numbers, so prefer <code>&lt;=</code> and <code>&gt;=</code> to <code>=</code> for computed
+decimals.</p>
 <h2 id="updates">Updates</h2>
 <p>Use <code>:=</code> to update global variables declared in <code>var</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>arrival(sender | sender == current_sender | count := count + 1)
