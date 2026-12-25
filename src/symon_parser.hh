@@ -494,6 +494,22 @@ private:
     }
   }
 
+  /*!
+   * @brief Read a constraint or an update of numbers
+   *
+   * @throw std::runtime_error with the location if it is not supported in this mode, instead of boost::bad_lexical_cast
+   */
+  template <typename T>
+  T readNumeric(const std::string &str, const std::string &content, const TSNode &node) const {
+    try {
+      return boost::lexical_cast<T>(str);
+    } catch (const boost::bad_lexical_cast &) {
+      const std::string source(content.begin() + ts_node_start_byte(node), content.begin() + ts_node_end_byte(node));
+      throw std::runtime_error(
+          makeErrorMessage(("Unsupported numeric constraint or update in this mode: " + source).c_str(), content, node));
+    }
+  }
+
   std::string parseNumericExpr(const std::string &content, const TSNode &constraintNode) const {
     const uint32_t nodeSize = ts_node_child_count(constraintNode);
     if (nodeSize == 0) {
@@ -608,7 +624,7 @@ private:
       op = "!=";
     }
     const std::string rhs = this->parseNumericExpr(content, rhsNode);
-    return boost::lexical_cast<NumberConstraint>(lhs + " " + op + " " + rhs);
+    return this->readNumeric<NumberConstraint>(lhs + " " + op + " " + rhs, content, constraintNode);
   }
 
   void processTimeAtomic(std::string &atomic, const std::string &type) const {
@@ -1003,8 +1019,8 @@ private:
               auto value = this->parseNumericExpr(content, valueNode);
               std::string asString = "x" + std::to_string(id) + " := " + value;
               transition.update.numberUpdate.push_back(
-                  boost::lexical_cast<std::remove_reference_t<decltype(transition.update.numberUpdate.front())>>(
-                      asString));
+                  this->readNumeric<std::remove_reference_t<decltype(transition.update.numberUpdate.front())>>(
+                      asString, content, update));
             } else {
               throw std::runtime_error(makeErrorMessage(("Undeclared variable in assignment: " + identifier).c_str(),
                                                         content, identifierNode));

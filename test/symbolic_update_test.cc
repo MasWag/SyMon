@@ -121,6 +121,21 @@ BOOST_AUTO_TEST_SUITE(SymbolicDataConstraintsTest)
       BOOST_TEST((numEnv == expectedNumEnv));
     }
 
+    BOOST_AUTO_TEST_CASE(incrementByRational) {
+      using namespace Parma_Polyhedra_Library;
+      const Variable x(0);
+      Symbolic::Update update;
+      update.numberUpdate.emplace_back(0, Symbolic::NumberExpression{x} += PPLRational(3, 2));
+      NNC_Polyhedron numEnv(1);
+      numEnv.add_constraint(x == 1);
+      Symbolic::StringValuation stringEnv;
+      update.execute(stringEnv, numEnv);
+
+      NNC_Polyhedron expectedNumEnv(1);
+      expectedNumEnv.add_constraint(2 * x == 5);
+      BOOST_TEST((numEnv == expectedNumEnv));
+    }
+
     BOOST_AUTO_TEST_CASE(incrementByVariable) {
       using namespace Parma_Polyhedra_Library::IO_Operators;
       using namespace Parma_Polyhedra_Library;
