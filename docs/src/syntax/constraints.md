@@ -36,7 +36,7 @@ Numeric constraints use `<`, `<=`, `=`, `<>`, `>=`, and `>`:
 | `n < m` | less than |
 | `n <= m` | less than or equal |
 | `n = m` | numeric equality |
-| `n <> m` | numeric disequality |
+| `n <> m` | numeric disequality (only in the Boolean mode) |
 | `n >= m` | greater than or equal |
 | `n > m` | greater than |
 

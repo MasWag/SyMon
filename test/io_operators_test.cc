@@ -46,11 +46,26 @@ BOOST_AUTO_TEST_SUITE(IOOperatorsTest)
       stream >> constraint;
       BOOST_TEST(!stream.fail());
       BOOST_TEST(constraint.is_equivalent_to(10 * Variable(0) > -2));
-      BOOST_CHECK_THROW(parse<Symbolic::NumberExpression>("(1 + 1)"), std::runtime_error);
+      BOOST_CHECK_THROW(parse<Symbolic::NumberExpression>("()"), std::runtime_error);
       BOOST_CHECK_THROW(parse<Symbolic::NumberExpression>("x0 + -"), std::runtime_error);
     }
 
+    BOOST_AUTO_TEST_CASE(parentheses) {
+      using Parma_Polyhedra_Library::Variable;
+      const auto expr = parse<Symbolic::NumberExpression>("(x0 - (x1 - (2 + 0.5))) - (1)");
+      BOOST_TEST(expr.is_equal_to(Symbolic::NumberExpression{Variable(0) - Variable(1)} += PPLRational(3, 2)));
+      BOOST_CHECK_THROW(parse<Symbolic::NumberExpression>("(1 + 1"), std::runtime_error);
+      BOOST_CHECK_THROW(parse<Symbolic::NumberExpression>("1 + 1)"), std::runtime_error);
+    }
+
   BOOST_AUTO_TEST_SUITE_END() // SymbolicNumberExpression
+
+  BOOST_AUTO_TEST_CASE(nonSymbolicParentheses) {
+    const auto constraint = parse<NonSymbolic::NumberConstraint<double>>("(x0 - (x1 - (2 + 0.5))) == (1)");
+    BOOST_TEST(constraint.eval({1.5, 3}));
+    BOOST_TEST(!constraint.eval({1.5, 2}));
+    BOOST_CHECK_THROW(parse<NonSymbolic::NumberConstraint<double>>("(1 + 1 == x0"), std::runtime_error);
+  }
 
   BOOST_AUTO_TEST_CASE(nonSymbolicDecimalConstants) {
     const auto constraint = parse<NonSymbolic::NumberConstraint<double>>("x0 + 0.5 > -1.25");

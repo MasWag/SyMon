@@ -129,6 +129,24 @@ check_number() {
     done
 }
 
+@test "parentheses in numeric expressions" {
+    for mode in -b -d -p; do
+        check_number $mode 'a(v | v > (1 + 1))' 2
+        check_number $mode 'a(v | v > (1 + 1))' 3 '@1*'
+        check_number $mode 'a(v | 5 - (v - (1 + 0.5)) = 2.5)' 4 '@1*'
+        check_number $mode 'a(v | 5 - (v - (1 + 0.5)) = 2.5)' 1
+        check_number $mode 'a(v | | n := (v - (2 - 1)) + (3))' 1 '*3*'
+    done
+}
+
+@test "unsupported numeric constraints are reported" {
+    for mode in -d -p; do
+        run check_number $mode 'a(v | v <> 1)' 2
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"Unsupported numeric constraint or update in this mode: v <> 1"* ]]
+    done
+}
+
 @test "any is the disjunction of all the signatures" {
     DIR=$(mktemp -d)
     HEADER='signature a { s: string; } signature b { n: number; } signature c { }'
