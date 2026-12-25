@@ -36,12 +36,6 @@ assert_example_output() {
     rm -f "$input" "$expected"
 }
 
-@test "frequent" {
-    FREQUENT_DIR="${EXAMPLE_DIR}/exim4/frequent"
-    size=$("${BUILD_DIR}/symon" -dnf "${FREQUENT_DIR}/frequent.symon" -i "${FREQUENT_DIR}/example.log" | wc -l)
-    [ "$size" -eq 1 ]
-}
-
 @test "periodic" {
     PERIODIC_DIR="${EXAMPLE_DIR}/periodic"
     size=$("${BUILD_DIR}/symon" -pnf "${PERIODIC_DIR}/periodic.symon" -i "${PERIODIC_DIR}/example.log" | wc -l)
@@ -302,6 +296,33 @@ check_strings() {
     fi
 }
 
+@test "special characters in string literals" {
+    for mode in -b -d -p; do
+        for literal in "O'Brien" "'" "'a' == 'b'" "x0" ' a,  b} ' '\n' 'あ' ''; do
+            SPEC=$(mktemp)
+            printf '%s\n' 'var { x: string; y: string; }' "init { x == \"$literal\" }" 'signature a { s: string; }' \
+                "a(s | s == \"$literal\" && s == x && \"$literal!\" != s | y := \"$literal\"); a(s | s == y)" > "$SPEC"
+            JSON="\"${literal//\\/\\\\}\""
+            EVENT="{\"event\": \"a\", \"s\": $JSON, \"time\": 1}"
+            run "${BUILD_DIR}/symon" $mode -nf "$SPEC" --input-format jsonl --output-format jsonl <<< "$EVENT"$'\n'"$EVENT"
+            rm -f "$SPEC"
+            echo "$mode <$literal>: $output"
+            [ "$status" -eq 0 ]
+            [[ "$output" == *"\"x\": $JSON, \"y\": $JSON"* ]]
+        done
+    done
+}
+
+@test "assignment of a number to a string" {
+    for mode in -b -d -p; do
+        for value in 5 '(y)' '1 + 2'; do
+            run check_strings $mode '' "a(s | | x := $value)"
+            [ "$status" -eq 1 ]
+            [[ "$output" == *"Expected a string variable or a string literal but got: $value"* ]]
+        done
+    done
+}
+
 @test "string constraints do not depend on their order" {
     for mode in -d -p; do
         for init in 'x == y && y == "u"' 'y == "u" && x == y' 'x == y && y == z && "u" == z'; do
@@ -336,6 +357,15 @@ check_strings() {
         run "${BUILD_DIR}/symon" $mode -nf "${EXAMPLE_DIR}/withdraw/withdraw.symon" -i "${EXAMPLE_DIR}/withdraw/withdraw.txt"
         [ "$status" -eq 0 ]
         [ -n "$output" ]
+    done
+}
+
+@test "frequent" {
+    for mode in -b -d -p; do
+        run "${BUILD_DIR}/symon" $mode -nf "${EXAMPLE_DIR}/exim4/frequent/frequent.symon" -i "${EXAMPLE_DIR}/exim4/frequent/example.log"
+        [ "$status" -eq 0 ]
+        [ "${#lines[@]}" -eq 1 ]
+        [[ "$output" == *"(time-point 18)"*"x0 == alice@example.com"*"11"* ]]
     done
 }
 

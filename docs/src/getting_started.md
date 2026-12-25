@@ -165,7 +165,7 @@ one_or_more {
     arrival(sender)
 };
 # Nondeterministically start counting for current_sender
-arrival( sender | sender == current_sender | count := 1 );
+arrival( sender | | current_sender := sender; count := 1 );
 within (<= 3) {
     one_or_more {
         one_of {

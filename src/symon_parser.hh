@@ -451,29 +451,35 @@ private:
     return sawNumber ? OperandKind::Number : OperandKind::Unknown;
   }
 
-  void processStringAtomic(std::string &atomic, const std::string &type) const {
-    if (type == "identifier") {
-      auto it = std::find(this->globalStringVariables.begin(), globalStringVariables.end(), atomic);
-      if (it == this->globalStringVariables.end()) {
-        if (this->localStringVariables) {
-          it = std::find(this->localStringVariables->begin(), this->localStringVariables->end(), atomic);
-          if (it != this->localStringVariables->end()) {
-            atomic = "x" + std::to_string(this->globalStringVariables.size() +
-                                          std::distance(this->localStringVariables->cbegin(), it));
-            return;
-          }
-        }
-        throw std::runtime_error("Undeclared string variable: " + atomic);
-      }
-      atomic = "x" + std::to_string(std::distance(this->globalStringVariables.cbegin(), it));
-    } else {
-      // Replace double quotes with single quotes in the string literal
-      for (char &c: atomic) {
-        if (c == '"') {
-          c = '\'';
-        }
+  using StringAtom = typename decltype(StringConstraint::children)::value_type;
+
+  //! @brief Make a string variable or a string literal. A literal is taken as it is because it can have any characters
+  StringAtom parseStringAtom(const std::string &content, TSNode node) const {
+    while (ts_node_type(node) == std::string("numeric_expr") && ts_node_child_count(node) == 1) {
+      // An identifier on the right-hand side of an assignment is in numeric_expr
+      node = ts_node_child(node, 0);
+    }
+    const std::string text(content.begin() + ts_node_start_byte(node), content.begin() + ts_node_end_byte(node));
+    const std::string type = ts_node_type(node);
+    if (type == "string") {
+      return {text.substr(1, text.size() - 2)};
+    }
+    if (type != "identifier") {
+      throw std::runtime_error(makeErrorMessage(
+          ("Expected a string variable or a string literal but got: " + text).c_str(), content, node));
+    }
+    auto it = std::find(this->globalStringVariables.begin(), this->globalStringVariables.end(), text);
+    if (it != this->globalStringVariables.end()) {
+      return {static_cast<VariableID>(std::distance(this->globalStringVariables.begin(), it))};
+    }
+    if (this->localStringVariables) {
+      const auto localIt = std::find(this->localStringVariables->begin(), this->localStringVariables->end(), text);
+      if (localIt != this->localStringVariables->end()) {
+        return {static_cast<VariableID>(this->globalStringVariables.size() +
+                                        std::distance(this->localStringVariables->begin(), localIt))};
       }
     }
+    throw std::runtime_error("Undeclared string variable: " + text);
   }
 
   void processNumericAtomic(std::string &atomic, const std::string &type) const {
@@ -573,13 +579,8 @@ private:
       throw std::runtime_error(
           makeErrorMessage(("Expected operator to be '==' or '!=' but got: " + op).c_str(), content, opNode));
     }
-    std::string lhs =
-        std::string(content.begin() + ts_node_start_byte(lhsNode), content.begin() + ts_node_end_byte(lhsNode));
-    this->processStringAtomic(lhs, ts_node_type(lhsNode));
-    std::string rhs =
-        std::string(content.begin() + ts_node_start_byte(rhsNode), content.begin() + ts_node_end_byte(rhsNode));
-    this->processStringAtomic(rhs, ts_node_type(rhsNode));
-    return boost::lexical_cast<StringConstraint>(lhs + " " + op + " " + rhs);
+    return {{this->parseStringAtom(content, lhsNode), this->parseStringAtom(content, rhsNode)},
+            op == "==" ? StringConstraint::kind_t::EQ : StringConstraint::kind_t::NE};
   }
 
   NumberConstraint parseNumericConstraint(const std::string &content, const TSNode &constraintNode) const {
@@ -1005,17 +1006,9 @@ private:
                 it != this->globalStringVariables.end()) {
               // String variable assignment
               auto id = std::distance(this->globalStringVariables.begin(), it);
-              TSNode valueNode = ts_node_child(update, 2);
-              auto value = std::string(content.begin() + ts_node_start_byte(valueNode),
-                                       content.begin() + ts_node_end_byte(valueNode));
-              if (std::string("numeric_expr") == ts_node_type(valueNode)) {
-                valueNode = ts_node_child(valueNode, 0);
-              }
-              this->processStringAtomic(value, ts_node_type(valueNode));
-              std::string asString = "x" + std::to_string(id) + " := " + value;
+              const TSNode valueNode = ts_node_child(update, 2);
               transition.update.stringUpdate.push_back(
-                  boost::lexical_cast<std::remove_reference_t<decltype(transition.update.stringUpdate.front())>>(
-                      asString));
+                  {static_cast<VariableID>(id), this->parseStringAtom(content, valueNode)});
             } else if (auto it = std::find(this->globalNumberVariables.begin(), this->globalNumberVariables.end(),
                                            identifier);
                        it != this->globalNumberVariables.end()) {
