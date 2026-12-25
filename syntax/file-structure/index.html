@@ -891,7 +891,7 @@
 <h1 id="file-structure">File structure</h1>
 <p>A SyMon specification has a fixed top-level order:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>var { ... }          optional
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>init { ... }         optional; supported only with parametric timing constraints
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>init { ... }         optional; the supported constraints depend on the mode
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>signature ...        one or more
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>expr name { ... }    optional named expressions
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>final expression     required
@@ -913,10 +913,10 @@ constraints such as <code>within (&lt;= period) { ... }</code>.</p>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    count = 0 &amp;&amp; current_sender != "blocked@example.net"
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>}
 </span></code></pre></div>
-<p><code>init</code> is accepted by the syntax, but SyMon only supports it when the timing
-constraint type is parametric. In non-parametric or data-parametric timing
-modes, remove the <code>init</code> block and encode the initialization in the expression.
-See <a href="../../modes/">Execution modes</a> for the mode-level behavior.</p>
+<p>In the Boolean mode, <code>init</code> must give a constant to each variable in it, such as
+<code>count = 0</code>. Without <code>init</code>, numbers are <code>0</code> and strings are <code>""</code> in the Boolean mode,
+and they are unknown in the other modes. See <a href="../../modes/">Execution modes</a> for the
+details.</p>
 <h2 id="signatures">Signatures</h2>
 <p>Every event used in an expression must have a signature:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>signature arrival {

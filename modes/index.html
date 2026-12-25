@@ -953,20 +953,49 @@ Declare timing parameters in <code>var</code> using <code>param</code>:</p>
 numeric data constraints after <code>Num:</code> and timing-parameter constraints after
 <code>Clock:</code>.</p>
 <h2 id="initial-constraints">Initial constraints</h2>
-<p>The <code>init</code> block is syntactically valid in <code>.symon</code> files, but SyMon only
-supports it in parametric timing mode:</p>
+<p>Use <code>init</code> to constrain the values of the data variables at the beginning:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>var {
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    threshold: number;
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    period: param;
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>}
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>init {
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    threshold &gt; 0
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>}
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>}
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>init {
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    threshold &gt; 0
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>}
 </span></code></pre></div>
-<p>Use <code>init</code> for initial constraints on data variables. Use timing parameters in
-timing bounds such as <code>within (&lt;= period) { ... }</code>; do not use <code>init</code> to
-constrain timing parameters.</p>
+<p>The supported constraints and the initial values without <code>init</code> depend on the mode:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Constraints in <code>init</code></th>
+<th>Number without <code>init</code></th>
+<th>String without <code>init</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Boolean</td>
+<td>one constant for each variable, such as <code>n = 5</code> and <code>s == "foo"</code></td>
+<td><code>0</code></td>
+<td><code>""</code></td>
+</tr>
+<tr>
+<td>Data-parametric, parametric</td>
+<td>the same constraints as guards, such as <code>n &gt; 0</code></td>
+<td>unknown</td>
+<td>unknown</td>
+</tr>
+</tbody>
+</table>
+<p>In the data-parametric and parametric modes, an unknown string is assigned by the
+first equality with a concrete string. For example, <code>a(s | s == x); a(s | s == x)</code>
+matches two <code>a</code> with the same string. In the Boolean mode, assign the string by an
+update instead: <code>a(s | | x := s); a(s | s == x)</code>. This works in all the modes.</p>
+<p>A comparison of two unknown strings, such as <code>init { x == y }</code>, is not supported. It is
+fine if another constraint gives a value to one of them, such as
+<code>init { x == y &amp;&amp; y == "foo" }</code>.</p>
+<p>Use timing parameters in timing bounds such as <code>within (&lt;= period) { ... }</code>; do not
+use <code>init</code> to constrain timing parameters.</p>
 <h2 id="unobservable-actions">Unobservable actions</h2>
 <p><code>unobservable</code> is special-cased by SyMon. Do not declare it as a normal
 <code>signature</code>. It can be used as an internal transition, for example when an

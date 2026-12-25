@@ -658,10 +658,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#using-init-in-the-wrong-mode" class="md-nav__link">
+  <a href="#using-init-without-a-concrete-value-in-the-boolean-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Using init in the wrong mode
+        Using init without a concrete value in the Boolean mode
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#comparing-with-an-unassigned-string-in-the-boolean-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing with an unassigned string in the Boolean mode
       
     </span>
   </a>
@@ -858,10 +869,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#using-init-in-the-wrong-mode" class="md-nav__link">
+  <a href="#using-init-without-a-concrete-value-in-the-boolean-mode" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Using init in the wrong mode
+        Using init without a concrete value in the Boolean mode
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#comparing-with-an-unassigned-string-in-the-boolean-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing with an unassigned string in the Boolean mode
       
     </span>
   </a>
@@ -954,45 +976,50 @@ file with the expression to monitor:</p>
 </span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
 </span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>target
 </span></code></pre></div>
-<h2 id="using-init-in-the-wrong-mode">Using <code>init</code> in the wrong mode</h2>
-<p><code>init</code> is parsed by the syntax, but SyMon only supports initial constraints with
-parametric timing constraints. If SyMon reports that initial constraints are not
-supported, remove the <code>init</code> block or run the appropriate parametric timing
-mode. See <a href="../../modes/">Execution modes</a>.</p>
+<h2 id="using-init-without-a-concrete-value-in-the-boolean-mode">Using <code>init</code> without a concrete value in the Boolean mode</h2>
+<p>In the Boolean mode, <code>init</code> must give a constant to each variable in it. Constraints
+such as <code>threshold &gt; 0</code> need the data-parametric or parametric mode. See
+<a href="../../modes/">Execution modes</a>.</p>
+<h2 id="comparing-with-an-unassigned-string-in-the-boolean-mode">Comparing with an unassigned string in the Boolean mode</h2>
+<p>In the Boolean mode, strings are <code>""</code> at the beginning. Thus, <code>sender == saved_sender</code>
+does not save <code>sender</code>. Use an update to save it:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>arrival(sender | | saved_sender := sender);
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>arrival(sender | sender == saved_sender)
+</span></code></pre></div>
 <h2 id="mixing-up-one_of-and-all_of">Mixing up <code>one_of</code> and <code>all_of</code></h2>
 <p><code>one_of</code> branches are separated by <code>or</code>:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>one_of {
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    arrival(sender | sender == "alice@example.com")
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>} or {
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    arrival(sender | sender == "carol@example.net")
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>}
-</span></code></pre></div>
-<p><code>all_of</code> branches are separated by <code>and</code>:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>all_of {
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>one_of {
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    arrival(sender | sender == "alice@example.com")
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>} and {
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    arrival(sender | sender != "blocked@example.net")
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>} or {
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    arrival(sender | sender == "carol@example.net")
 </span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>}
 </span></code></pre></div>
-<p>This is wrong:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>one_of {
+<p><code>all_of</code> branches are separated by <code>and</code>:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>all_of {
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>    arrival(sender | sender == "alice@example.com")
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>} and {
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    arrival(sender | sender == "carol@example.net")
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    arrival(sender | sender != "blocked@example.net")
 </span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>}
+</span></code></pre></div>
+<p>This is wrong:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>one_of {
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    arrival(sender | sender == "alice@example.com")
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>} and {
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    arrival(sender | sender == "carol@example.net")
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>}
 </span></code></pre></div>
 <h2 id="trying-to-update-event-fields">Trying to update event fields</h2>
 <p>Updates assign to global variables declared in <code>var</code>, not to fields declared in
 an event signature:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>var {
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    saved_sender: string;
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>}
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>signature arrival {
-</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    sender: string;
-</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>}
-</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>
-</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>arrival(sender | | saved_sender := sender)
+<div class="language-text highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>var {
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    saved_sender: string;
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>}
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>signature arrival {
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    sender: string;
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>}
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>
+</span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>arrival(sender | | saved_sender := sender)
 </span></code></pre></div>
 <p>Back to the <a href="../">Syntax overview</a>, or continue with
 <a href="../examples/">Syntax examples</a>.</p>
