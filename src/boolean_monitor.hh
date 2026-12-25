@@ -26,17 +26,34 @@ namespace NonSymbolic {
       configurations.clear();
       // configurations.reserve(automaton.initialStates.size());
       std::vector<double> initCVal(automaton.clockVariableSize);
-      // by default, initSEnv is no violating set (variant)
-      StringValuation initSEnv(automaton.stringVariableSize);
-      // by default, initNEnv is unset (optional)
-      NumberValuation<Number> initNEnv(automaton.numberVariableSize);
+      // by default, initSEnv is the empty string
+      StringValuation initSEnv(automaton.stringVariableSize, std::string());
+      // by default, initNEnv is zero
+      NumberValuation<Number> initNEnv(automaton.numberVariableSize, Number(0));
       for (const auto &initialState: automaton.initialStates) {
         configurations.insert({initialState, initCVal, initSEnv, initNEnv, 0});
       }
     }
     virtual ~BooleanMonitor() {
+      if (!finished) {
+        try {
+          finish();
+        } catch (const std::runtime_error &) {
+          // A destructor must not throw. Call finish() beforehand to handle the error
+        }
+      }
+    }
+
+    /*!
+     * @brief Explore the unobservable transitions after the last event
+     *
+     * The destructor calls it if it is not called yet. No events must be given after it.
+     */
+    void finish() {
+      finished = true;
       epsilonTransition(configurations);
     }
+
     void notify(const TimedWordEvent<Number> &event) {
       const Action actionId = event.actionId;
       const std::vector<std::string> &strings = event.strings;
@@ -110,6 +127,7 @@ namespace NonSymbolic {
     // };
     boost::unordered_set<Configuration> configurations;
     std::size_t index = 0;
+    bool finished = false;
 
     /**
     * Performs epsilon (unobservable) transitions starting from the given configurations.

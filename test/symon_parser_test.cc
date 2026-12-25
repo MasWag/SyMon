@@ -854,8 +854,37 @@ BOOST_AUTO_TEST_SUITE(SymonParserTests)
         BOOST_AUTO_TEST_CASE(inits) {
             SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update> parser;
             std::ifstream ifs(PROJECT_ROOT "/example/inits.symon");
-            // This should throw an exception because initial constraints are not supported in non-symbolic automata
+            // This should throw an exception because the variables have no concrete initial values
             BOOST_CHECK_THROW(parser.parse(ifs), std::runtime_error);
+        }
+
+        BOOST_AUTO_TEST_CASE(initialValues) {
+            using Parser = SymonParser<StringConstraint, NumberConstraint<int>, std::vector<TimingConstraint>, Update>;
+            const auto makeContent = [](const std::string &init) {
+                return "var {s: string; n: number; m: number;} init {" + init + "} signature a {v: number;} a(v)*";
+            };
+            Parser parser;
+            parser.parse(makeContent("s == \"foo\" && n = 5 && 1 + 2 = m"));
+            const auto automaton = parser.getAutomaton();
+            BOOST_REQUIRE_EQUAL(automaton.initialStates.size(), 1);
+            const auto &next = automaton.initialStates[0]->next;
+            BOOST_REQUIRE_EQUAL(next.count(unobservableActionID), 1);
+            for (const auto &transition: next.at(unobservableActionID)) {
+                // The empty word is not a match
+                BOOST_REQUIRE(!transition.target.expired());
+                BOOST_CHECK(!transition.target.lock()->isMatch);
+                NonSymbolic::StringValuation strings(1);
+                NonSymbolic::NumberValuation<int> numbers(2);
+                transition.update.execute(strings, numbers);
+                BOOST_CHECK(strings[0] == std::optional<std::string>("foo"));
+                BOOST_CHECK(numbers[0] == std::optional<int>(5));
+                BOOST_CHECK(numbers[1] == std::optional<int>(3));
+            }
+            for (const std::string init: {"n > 0", "n <> 0", "n = m", "n = m + 1", "n + 1 = 2", "1 = 1", "n = 1 && n = 2",
+                                          "s != \"foo\"", "s == s", "s == \"a\" && s == \"b\""}) {
+                Parser invalidParser;
+                BOOST_CHECK_THROW(invalidParser.parse(makeContent(init)), std::runtime_error);
+            }
         }
         
         BOOST_AUTO_TEST_CASE(extractUpperBoundTest) {

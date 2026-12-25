@@ -27,7 +27,7 @@ signature put {
     size: number;
 }
 
-put(n, s | n == file);
+put(n, s | | file := n);
 within (= period) {
     put(n, s | n == file && s > limit)
 }

@@ -5,7 +5,7 @@
 # data 	15	1.5
 ## END_INPUT
 ## BEGIN_OUTPUT
-#  @1.500000.	(time-point 2)	x0 == 20
+#  @1.500000.	(time-point 2)	x0 == 	x0 == 20
 ## END_OUTPUT
 
 var {

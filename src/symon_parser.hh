@@ -162,16 +162,25 @@ public:
     }
 
     // Handle initial constraints by creating a new initial state and unobservable transitions
-    if ((!this->initialStringConstraints.empty() || !this->initialNumberConstraints.empty()) && this->expr) {
+    if ((!this->initialStringConstraints.empty() || !this->initialNumberConstraints.empty() ||
+         !this->initialUpdate.stringUpdate.empty() || !this->initialUpdate.numberUpdate.empty()) &&
+        this->expr) {
       this->setGlobalData(*this->expr);
       auto newInitialState = std::make_shared<State>(false);
       std::vector<AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update>> newTransitions;
       newTransitions.reserve(this->expr->initialStates.size());
       for (const auto &initialState: this->expr->initialStates) {
         AutomatonTransition<StringConstraint, NumberConstraint, TimingConstraint, Update> newTransition;
-        newTransition.target = initialState;
+        if (initialState->isMatch) {
+          // The empty word is not reported as a match. Therefore, the target must not be final
+          this->expr->states.push_back(std::make_shared<State>(false, initialState->next));
+          newTransition.target = this->expr->states.back();
+        } else {
+          newTransition.target = initialState;
+        }
         newTransition.stringConstraints = this->initialStringConstraints;
         newTransition.numConstraints = this->initialNumberConstraints;
+        newTransition.update = this->initialUpdate;
         if constexpr (std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
           const std::size_t dimension = this->expr->parameterSize + this->expr->clockVariableSize;
           newTransition.guard =
@@ -442,29 +451,35 @@ private:
     return sawNumber ? OperandKind::Number : OperandKind::Unknown;
   }
 
-  void processStringAtomic(std::string &atomic, const std::string &type) const {
-    if (type == "identifier") {
-      auto it = std::find(this->globalStringVariables.begin(), globalStringVariables.end(), atomic);
-      if (it == this->globalStringVariables.end()) {
-        if (this->localStringVariables) {
-          it = std::find(this->localStringVariables->begin(), this->localStringVariables->end(), atomic);
-          if (it != this->localStringVariables->end()) {
-            atomic = "x" + std::to_string(this->globalStringVariables.size() +
-                                          std::distance(this->localStringVariables->cbegin(), it));
-            return;
-          }
-        }
-        throw std::runtime_error("Undeclared string variable: " + atomic);
-      }
-      atomic = "x" + std::to_string(std::distance(this->globalStringVariables.cbegin(), it));
-    } else {
-      // Replace double quotes with single quotes in the string literal
-      for (char &c: atomic) {
-        if (c == '"') {
-          c = '\'';
-        }
+  using StringAtom = typename decltype(StringConstraint::children)::value_type;
+
+  //! @brief Make a string variable or a string literal. A literal is taken as it is because it can have any characters
+  StringAtom parseStringAtom(const std::string &content, TSNode node) const {
+    while (ts_node_type(node) == std::string("numeric_expr") && ts_node_child_count(node) == 1) {
+      // An identifier on the right-hand side of an assignment is in numeric_expr
+      node = ts_node_child(node, 0);
+    }
+    const std::string text(content.begin() + ts_node_start_byte(node), content.begin() + ts_node_end_byte(node));
+    const std::string type = ts_node_type(node);
+    if (type == "string") {
+      return {text.substr(1, text.size() - 2)};
+    }
+    if (type != "identifier") {
+      throw std::runtime_error(makeErrorMessage(
+          ("Expected a string variable or a string literal but got: " + text).c_str(), content, node));
+    }
+    auto it = std::find(this->globalStringVariables.begin(), this->globalStringVariables.end(), text);
+    if (it != this->globalStringVariables.end()) {
+      return {static_cast<VariableID>(std::distance(this->globalStringVariables.begin(), it))};
+    }
+    if (this->localStringVariables) {
+      const auto localIt = std::find(this->localStringVariables->begin(), this->localStringVariables->end(), text);
+      if (localIt != this->localStringVariables->end()) {
+        return {static_cast<VariableID>(this->globalStringVariables.size() +
+                                        std::distance(this->localStringVariables->begin(), localIt))};
       }
     }
+    throw std::runtime_error("Undeclared string variable: " + text);
   }
 
   void processNumericAtomic(std::string &atomic, const std::string &type) const {
@@ -564,13 +579,8 @@ private:
       throw std::runtime_error(
           makeErrorMessage(("Expected operator to be '==' or '!=' but got: " + op).c_str(), content, opNode));
     }
-    std::string lhs =
-        std::string(content.begin() + ts_node_start_byte(lhsNode), content.begin() + ts_node_end_byte(lhsNode));
-    this->processStringAtomic(lhs, ts_node_type(lhsNode));
-    std::string rhs =
-        std::string(content.begin() + ts_node_start_byte(rhsNode), content.begin() + ts_node_end_byte(rhsNode));
-    this->processStringAtomic(rhs, ts_node_type(rhsNode));
-    return boost::lexical_cast<StringConstraint>(lhs + " " + op + " " + rhs);
+    return {{this->parseStringAtom(content, lhsNode), this->parseStringAtom(content, rhsNode)},
+            op == "==" ? StringConstraint::kind_t::EQ : StringConstraint::kind_t::NE};
   }
 
   NumberConstraint parseNumericConstraint(const std::string &content, const TSNode &constraintNode) const {
@@ -690,17 +700,70 @@ private:
     if (ts_node_type(initialConstraintsNode) != std::string("initial_constraints")) {
       throw std::runtime_error(makeErrorMessage("Expected initial constraints node", content, initialConstraintsNode));
     }
-    if constexpr (!std::is_same_v<TimingConstraint, ParametricTimingConstraint>) {
-      throw std::runtime_error(
-          makeErrorMessage("Giving initial constraints is only supported for parametric timing constraints", content,
-                           initialConstraintsNode));
-    }
     // Find a child node with type "constraint_list"
     std::optional<TSNode> parent = ts_node_child_by_type(initialConstraintsNode, "constraint_list");
     if (!parent.has_value()) {
       return;
     }
     this->parseConstraintList(content, parent.value(), this->initialStringConstraints, this->initialNumberConstraints);
+    if constexpr (std::is_same_v<StringConstraint, NonSymbolic::StringConstraint>) {
+      this->makeInitialAssignments(content, parent.value());
+    } else {
+      Symbolic::StringValuation env(this->globalStringVariables.size());
+      if (!Symbolic::evalStringConstraints(this->initialStringConstraints, env)) {
+        throw std::runtime_error(makeErrorMessage(
+            "Unsupported init: it compares two strings but gives a value to neither of them", content, parent.value()));
+      }
+    }
+  }
+
+  /*!
+   * @brief Convert the initial constraints to assignments for the Boolean mode
+   *
+   * In the Boolean mode, a variable must have a concrete value. Therefore, each constraint must be an equality of a
+   * variable and a constant, and each variable must have at most one constraint.
+   */
+  void makeInitialAssignments(const std::string &content, const TSNode &node) {
+    const auto fail = [&]() {
+      throw std::runtime_error(
+          makeErrorMessage("In the Boolean mode, init must give each variable at most one constant value, such as n = 0 "
+                           "or s == \"foo\". Use the data-parametric or parametric mode for the other constraints",
+                           content, node));
+    };
+    std::vector<VariableID> assigned;
+    for (const auto &constraint: this->initialStringConstraints) {
+      const bool isLeftVariable = std::holds_alternative<VariableID>(constraint.children[0].value);
+      const auto &variable = constraint.children[isLeftVariable ? 0 : 1].value;
+      const auto &constant = constraint.children[isLeftVariable ? 1 : 0].value;
+      if (constraint.kind != StringConstraint::kind_t::EQ || !std::holds_alternative<VariableID>(variable) ||
+          !std::holds_alternative<std::string>(constant)) {
+        fail();
+      }
+      const auto id = std::get<VariableID>(variable);
+      if (std::find(assigned.begin(), assigned.end(), id) != assigned.end()) {
+        fail();
+      }
+      assigned.push_back(id);
+      this->initialUpdate.stringUpdate.push_back({id, {constant}});
+    }
+    assigned.clear();
+    for (const auto &constraint: this->initialNumberConstraints) {
+      const bool isLeftVariable = constraint.children[0].kind == NonSymbolic::NumberExpressionKind::ATOM;
+      const auto &variable = constraint.children[isLeftVariable ? 0 : 1];
+      const auto &constant = constraint.children[isLeftVariable ? 1 : 0];
+      if (constraint.kind != NonSymbolic::NumberComparatorKind::EQ ||
+          variable.kind != NonSymbolic::NumberExpressionKind::ATOM || !constant.isConstant()) {
+        fail();
+      }
+      const auto id = std::get<VariableID>(variable.child);
+      if (std::find(assigned.begin(), assigned.end(), id) != assigned.end()) {
+        fail();
+      }
+      assigned.push_back(id);
+      this->initialUpdate.numberUpdate.push_back({id, constant});
+    }
+    this->initialStringConstraints.clear();
+    this->initialNumberConstraints.clear();
   }
 
   TimingConstraint parseTimingConstraint(const std::string &content, const TSNode &constraintNode,
@@ -943,17 +1006,9 @@ private:
                 it != this->globalStringVariables.end()) {
               // String variable assignment
               auto id = std::distance(this->globalStringVariables.begin(), it);
-              TSNode valueNode = ts_node_child(update, 2);
-              auto value = std::string(content.begin() + ts_node_start_byte(valueNode),
-                                       content.begin() + ts_node_end_byte(valueNode));
-              if (std::string("numeric_expr") == ts_node_type(valueNode)) {
-                valueNode = ts_node_child(valueNode, 0);
-              }
-              this->processStringAtomic(value, ts_node_type(valueNode));
-              std::string asString = "x" + std::to_string(id) + " := " + value;
+              const TSNode valueNode = ts_node_child(update, 2);
               transition.update.stringUpdate.push_back(
-                  boost::lexical_cast<std::remove_reference_t<decltype(transition.update.stringUpdate.front())>>(
-                      asString));
+                  {static_cast<VariableID>(id), this->parseStringAtom(content, valueNode)});
             } else if (auto it = std::find(this->globalNumberVariables.begin(), this->globalNumberVariables.end(),
                                            identifier);
                        it != this->globalNumberVariables.end()) {
@@ -1234,6 +1289,8 @@ private:
   std::vector<std::string> *localNumberVariables = nullptr;
   std::vector<StringConstraint> initialStringConstraints;
   std::vector<NumberConstraint> initialNumberConstraints;
+  //! @brief The initial values of the variables. This is used only in the Boolean mode.
+  Update initialUpdate;
   std::unordered_map<std::string, Automaton> automata;
   std::optional<Automaton> expr;
 };

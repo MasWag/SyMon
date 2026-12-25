@@ -5,7 +5,7 @@ A SyMon specification has a fixed top-level order:
 
 ```
 var { ... }          optional
-init { ... }         optional; supported only with parametric timing constraints
+init { ... }         optional; the supported constraints depend on the mode
 signature ...        one or more
 expr name { ... }    optional named expressions
 final expression     required
@@ -39,10 +39,10 @@ init {
 }
 ```
 
-`init` is accepted by the syntax, but SyMon only supports it when the timing
-constraint type is parametric. In non-parametric or data-parametric timing
-modes, remove the `init` block and encode the initialization in the expression.
-See [Execution modes](../modes.md) for the mode-level behavior.
+In the Boolean mode, `init` must give a constant to each variable in it, such as
+`count = 0`. Without `init`, numbers are `0` and strings are `""` in the Boolean mode,
+and they are unknown in the other modes. See [Execution modes](../modes.md) for the
+details.
 
 Signatures
 ----------

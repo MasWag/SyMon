@@ -46,10 +46,15 @@ namespace Symbolic {
                           Symbolic::StringValuation &stringEnv,
                           const std::vector<Symbolic::NumberConstraint> &numConstraints,
                           Symbolic::NumberValuation &numEnv) {
-    return std::all_of(
-               stringConstraints.begin(), stringConstraints.end(),
-               [&stringEnv](const Symbolic::StringConstraint &constraint) { return constraint.eval(stringEnv); }) &&
-           evalUpdate(numConstraints, numEnv);
+    const auto stringResult = evalStringConstraints(stringConstraints, stringEnv);
+    if (stringResult == std::optional<bool>(false) || !evalUpdate(numConstraints, numEnv)) {
+      return false;
+    }
+    if (!stringResult) {
+      throw std::runtime_error("Comparison of two unknown strings is not supported. Give a value to one of them before "
+                               "the comparison, e.g., by an update or init");
+    }
+    return true;
   }
 } // namespace Symbolic
 #endif // DATAMONITOR_SYMBOLIC_UPDATE_HH

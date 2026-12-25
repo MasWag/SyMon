@@ -6,6 +6,27 @@ BOOST_AUTO_TEST_SUITE(SymbolicDataConstraintsTest)
 
   BOOST_AUTO_TEST_SUITE(EvalTest)
 
+    BOOST_AUTO_TEST_CASE(stringConstraintsInAnyOrder) {
+      using Symbolic::SCMaker;
+      std::vector<Symbolic::StringConstraint> constraints = {SCMaker(0) == VariableID(1), SCMaker(1) == VariableID(2),
+                                                             SCMaker(2) == "Alice", SCMaker(3) != VariableID(0)};
+      std::vector<std::size_t> order = {0, 1, 2, 3};
+      do {
+        std::vector<Symbolic::StringConstraint> permuted;
+        for (const auto i: order) {
+          permuted.push_back(constraints[i]);
+        }
+        Symbolic::StringValuation env(4);
+        BOOST_TEST((Symbolic::evalStringConstraints(permuted, env) == std::optional<bool>(true)));
+        for (int i = 0; i < 3; ++i) {
+          BOOST_CHECK_EQUAL(std::get<std::string>(env[i]), "Alice");
+        }
+        BOOST_TEST((std::get<0>(env[3]) == std::vector<std::string>{"Alice"}));
+      } while (std::next_permutation(order.begin(), order.end()));
+      Symbolic::StringValuation env(4);
+      BOOST_TEST(!Symbolic::evalStringConstraints({constraints[0], constraints[1]}, env).has_value());
+    }
+
     BOOST_AUTO_TEST_CASE(stringConstantEqPass) {
       Parma_Polyhedra_Library::NNC_Polyhedron numEnv;
       Symbolic::StringValuation stringEnv = {"Alice"};
