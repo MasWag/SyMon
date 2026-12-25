@@ -51,7 +51,7 @@ namespace EpsilonTransitionAutomatonFixture {
         3 [init=0][match=0]
         4 [init=0][match=1]
         0 -> 0 [label=0]
-        0 -> 1 [label=0][s_constraints="{x1 == 'a'}"][reset="{0}"]
+        0 -> 1 [label=0][s_constraints="{x1 == 'a'}"][reset="{0}"][s_update="{x0 := 'z'}"]
         1 -> 2 [label=127][s_constraints="{x0 == 'z'}"][guard="{x0 == 2}"]
         2 -> 3 [label=127][s_constraints="{x0 == 'z'}"][guard="{x0 == 3}"]
         3 -> 4 [label=0][s_constraints="{x1 == 'b'}"][guard="{x0 > 4}"]
@@ -72,7 +72,7 @@ namespace EpsilonTransitionAutomatonFixture {
         2 [init=0][match=0]
         3 [init=0][match=1]
         0 -> 0 [label=0]
-        0 -> 1 [label=0][s_constraints="{x1 == 'a'}"][reset="{0}"]
+        0 -> 1 [label=0][s_constraints="{x1 == 'a'}"][reset="{0}"][s_update="{x0 := 'z'}"]
         1 -> 2 [label=127][s_constraints="{x0 == 'z'}"]
         2 -> 3 [label=0][s_constraints="{x1 == 'b', x0 == 'z'}"][guard="{x0 > 4}"]
     })DOT";

@@ -90,12 +90,17 @@ The supported constraints and the initial values without `init` depend on the mo
 
 | Mode | Constraints in `init` | Number without `init` | String without `init` |
 | --- | --- | --- | --- |
-| Boolean | one constant for each variable, such as `n = 5` and `s == "foo"` | `0` | unset |
+| Boolean | one constant for each variable, such as `n = 5` and `s == "foo"` | `0` | `""` |
 | Data-parametric, parametric | the same constraints as guards, such as `n > 0` | unknown | unknown |
 
-An unset or unknown string is assigned by the first equality with a concrete string.
-For example, `a(s | s == x); a(s | s == x)` matches two `a` with the same string. Use
-`init { x == "" }` to start with the empty string.
+In the data-parametric and parametric modes, an unknown string is assigned by the
+first equality with a concrete string. For example, `a(s | s == x); a(s | s == x)`
+matches two `a` with the same string. In the Boolean mode, assign the string by an
+update instead: `a(s | | x := s); a(s | s == x)`. This works in all the modes.
+
+A comparison of two unknown strings, such as `init { x == y }`, is not supported. It is
+fine if another constraint gives a value to one of them, such as
+`init { x == y && y == "foo" }`.
 
 Use timing parameters in timing bounds such as `within (<= period) { ... }`; do not
 use `init` to constrain timing parameters.

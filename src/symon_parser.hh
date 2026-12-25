@@ -707,6 +707,12 @@ private:
     this->parseConstraintList(content, parent.value(), this->initialStringConstraints, this->initialNumberConstraints);
     if constexpr (std::is_same_v<StringConstraint, NonSymbolic::StringConstraint>) {
       this->makeInitialAssignments(content, parent.value());
+    } else {
+      Symbolic::StringValuation env(this->globalStringVariables.size());
+      if (!Symbolic::evalStringConstraints(this->initialStringConstraints, env)) {
+        throw std::runtime_error(makeErrorMessage(
+            "Unsupported init: it compares two strings but gives a value to neither of them", content, parent.value()));
+      }
     }
   }
 

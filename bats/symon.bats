@@ -254,6 +254,11 @@ check_init() {
         check_init $mode 'init { n = 2 }' 'a(s, v)*' 'a u 3 1' '*'
         [ "$(grep -c '@' <<< "$output")" -eq 1 ]
     done
+    for mode in -b -d -p; do
+        check_init $mode 'init { n = 1.5 }' 'a(s, v | v > n)' 'a u 1.75 1' '*time-point 0*'
+        check_init $mode 'init { n = 1.5 }' 'a(s, v | v > n)' 'a u 1.5 1'
+        check_init $mode 'init { n = (4 - (1 + 2)) }' 'a(s, v | v = n)' 'a u 1 1' '*time-point 0*'
+    done
     for mode in -d -p; do
         check_init $mode 'init { n > 0 && x != "u" }' 'a(s, v | v > n && s == x)' 'a v 3 1' '*x0 == v*'
         check_init $mode 'init { n > 0 && x != "u" }' 'a(s, v | v > n && s == x)' $'a v 0 1\na u 3 2'
@@ -269,22 +274,82 @@ check_init() {
 @test "default initial values" {
     # Numbers are zero in the Boolean mode
     check_init -b '' 'a(s, v | n = 0 | n := n + v)' 'a u 3 1' '*x0 == 3*'
-    # An unset string is assigned by the first equality
-    check_init -b '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na u 1 2' '*x0 == u*'
-    check_init -b '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na v 1 2'
+    # Strings are empty in the Boolean mode
+    check_init -b '' 'a(s, v | s == x)' 'a u 1 1'
+    check_init -b '' 'a(s, v | s != x)' 'a u 1 1' '*time-point 0*'
+    check_init -b '' 'a(s, v | x == "")' 'a u 1 1' '*time-point 0*'
     # They are unknown in the other modes
+    for mode in -d -p; do
+        check_init $mode '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na u 1 2' '*x0 == u*'
+        check_init $mode '' 'a(s, v | s == x); a(s, v | s == x)' $'a u 1 1\na v 1 2'
+    done
     check_init -d '' 'a(s, v | n > v)' 'a u 3 1' '*A > 3*'
     check_init -p '' 'a(s, v | n > v)' 'a u 3 1' '*A > 3*'
+}
+
+# Usage: check_strings <mode> <init> <expression> [<pattern>]
+check_strings() {
+    SPEC=$(mktemp)
+    printf 'var { x: string; y: string; z: string; }\n%s\nsignature a { s: string; }\n%s\n' "$2" "$3" > "$SPEC"
+    run "${BUILD_DIR}/symon" "$1" -nf "$SPEC" <<< 'a u 1'
+    rm -f "$SPEC"
+    echo "$1 $2 $3: $output"
+    [ "$status" -eq 0 ] || return 1
+    if [ $# -eq 3 ]; then
+        [ -z "$output" ]
+    else
+        [[ "$output" == $4 ]]
+    fi
+}
+
+@test "string constraints do not depend on their order" {
+    for mode in -d -p; do
+        for init in 'x == y && y == "u"' 'y == "u" && x == y' 'x == y && y == z && "u" == z'; do
+            check_strings $mode "init { $init }" 'a(s | s == x)' '*x0 == u*x1 == u*'
+            check_strings $mode "init { $init }" 'a(s | s != x)'
+        done
+        check_strings $mode 'init { x != y && y == "u" }' 'a(s | s == x)'
+        check_strings $mode '' 'a(s | x == y && y == s)' '*x0 == u*x1 == u*'
+        check_strings $mode '' 'a(s | x == y && y == s && x == "v")'
+    done
+}
+
+@test "comparison of unknown strings is reported" {
+    for mode in -d -p; do
+        for init in 'x == y' 'x != y' 'x == y && z == "u"'; do
+            run check_strings $mode "init { $init }" 'a(s)'
+            [ "$status" -eq 1 ]
+            [[ "$output" == *"Unsupported init: it compares two strings but gives a value to neither of them"* ]]
+        done
+        for expression in 'a(s | x == y)' 'a(s); unobservable( | x == y)' 'unobservable( | x != y); a(s)'; do
+            run check_strings $mode '' "$expression"
+            [ "$status" -eq 1 ]
+            [[ "$output" == *"Comparison of two unknown strings is not supported"* ]]
+        done
+        # The other constraints are not satisfied
+        check_strings $mode '' 'a(s | x == y && s == "v")'
+    done
+}
+
+@test "withdraw" {
+    for mode in -b -d -p; do
+        run "${BUILD_DIR}/symon" $mode -nf "${EXAMPLE_DIR}/withdraw/withdraw.symon" -i "${EXAMPLE_DIR}/withdraw/withdraw.txt"
+        [ "$status" -eq 0 ]
+        [ -n "$output" ]
+    done
 }
 
 @test "conjunction" {
     WORD=$'a u 1\nb v 2.5'
     for mode in -b -d -p; do
         check_matches $mode 'a(s) && a(s)' "$WORD" '*time-point 0*'
-        check_matches $mode 'all_of { a(s) } and { a(s | s == x) } and { a(s | s != "v") }; b(s)' "$WORD" '*time-point 1*x0 == u*'
+        check_matches $mode 'all_of { a(s) } and { a(s | | x := s) } and { a(s | s != "v") }; b(s)' "$WORD" '*time-point 1*x0 == u*'
         check_matches $mode 'within (<= 3) { a(s); b(s) } && within (>= 2) { a(s); b(s) }' "$WORD" '*time-point 1*'
         check_matches $mode 'within (<= 3) { a(s); b(s) } && within (> 2.5) { a(s); b(s) }' "$WORD"
         check_matches $mode 'a(s) && b(s)' "$WORD"
+    done
+    for mode in -d -p; do
+        check_matches $mode 'all_of { a(s) } and { a(s | s == x) }; b(s)' "$WORD" '*time-point 1*x0 == u*'
     done
 }
 
@@ -398,7 +463,7 @@ check_init() {
 @test "JSON Lines" {
     DIR=$(mktemp -d)
     # In the timed word, the value is after the id, whereas the order is different in JSON
-    printf 'var { who: string; limit: number; }\nsignature update { id: string; value: number; }\nupdate(i, v | i == who | limit := v); within (< 3) { update(i, v | i == who && v > limit) }\n' > "$DIR/spec.symon"
+    printf 'var { who: string; limit: number; }\nsignature update { id: string; value: number; }\nupdate(i, v | | who := i; limit := v); within (< 3) { update(i, v | i == who && v > limit) }\n' > "$DIR/spec.symon"
     printf 'update x 100 1\nupdate x 200.5 2.5\nupdate y 150 8\n' > "$DIR/word"
     printf '%s\n' '{"time": 1, "value": 100, "id": "x", "event": "update", "other": [{"id": 1}]}' \
         '{"time": 2.5, "value": 200.5, "id": "x", "event": "update"}' \
@@ -462,7 +527,7 @@ check_init() {
 
 @test "strings with special characters in mixed formats" {
     SPEC=$(mktemp)
-    printf 'var { s: string; }\nsignature a { m: string; }\na(m | m == s)\n' > "$SPEC"
+    printf 'var { s: string; }\nsignature a { m: string; }\na(m | | s := m)\n' > "$SPEC"
     for mode in -b -d -p; do
         run "${BUILD_DIR}/symon" $mode -nf "$SPEC" --input-format jsonl <<< '{"event": "a", "m": "x\ny\u0000z", "time": 1}'
         [ "$status" -eq 0 ]

@@ -77,6 +77,17 @@ In the Boolean mode, `init` must give a constant to each variable in it. Constra
 such as `threshold > 0` need the data-parametric or parametric mode. See
 [Execution modes](../modes.md).
 
+Comparing with an unassigned string in the Boolean mode
+-------------------------------------------------------
+
+In the Boolean mode, strings are `""` at the beginning. Thus, `sender == saved_sender`
+does not save `sender`. Use an update to save it:
+
+```
+arrival(sender | | saved_sender := sender);
+arrival(sender | sender == saved_sender)
+```
+
 Mixing up `one_of` and `all_of`
 -------------------------------
 

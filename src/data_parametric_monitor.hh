@@ -43,6 +43,22 @@ public:
   }
 
   virtual ~DataParametricMonitor() {
+    if (!finished) {
+      try {
+        finish();
+      } catch (const std::runtime_error &) {
+        // A destructor must not throw. Call finish() beforehand to handle the error
+      }
+    }
+  }
+
+  /*!
+   * @brief Explore the unobservable transitions after the last event
+   *
+   * The destructor calls it if it is not called yet. No events must be given after it.
+   */
+  void finish() {
+    finished = true;
     epsilonTransition(configurations);
   }
 
@@ -116,6 +132,7 @@ private:
     };*/
   boost::unordered_set<Configuration> configurations;
   std::size_t index = 0;
+  bool finished = false;
 
   /**
    * Performs epsilon (unobservable) transitions starting from the given configurations.

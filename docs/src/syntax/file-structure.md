@@ -40,8 +40,9 @@ init {
 ```
 
 In the Boolean mode, `init` must give a constant to each variable in it, such as
-`count = 0`. Without `init`, numbers are `0` in the Boolean mode, and unknown in the
-other modes. See [Execution modes](../modes.md) for the details.
+`count = 0`. Without `init`, numbers are `0` and strings are `""` in the Boolean mode,
+and they are unknown in the other modes. See [Execution modes](../modes.md) for the
+details.
 
 Signatures
 ----------
