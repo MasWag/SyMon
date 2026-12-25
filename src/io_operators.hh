@@ -226,23 +226,37 @@ namespace NonSymbolic {
   }
 
   template <typename Number>
-  static inline std::istream &operator>>(std::istream &is, NonSymbolic::NumberExpression<Number> &numberExpression) {
-    //! @note I should rewrite it by lex/yacc if I want more expressiveness.
+  static inline std::istream &operator>>(std::istream &is, NonSymbolic::NumberExpression<Number> &numberExpression);
+
+  //! @brief Read a variable, a constant, or an expression in parentheses
+  template <typename Number>
+  static inline std::istream &readTerm(std::istream &is, NonSymbolic::NumberExpression<Number> &term) {
     if (is.peek() == 'x') {
       is.get();
       VariableID id;
       is >> id;
-      numberExpression = NumberExpression<Number>(id);
-    } else {
-      int constant;
-      is >> constant;
-      numberExpression = NumberExpression<Number>::constant(constant);
-    }
-    while (is.good()) {
-      if (is.get() != ' ') {
-        is.unget();
-        return is;
+      term = NumberExpression<Number>(id);
+    } else if (is.peek() == '(') {
+      is.get();
+      is >> term;
+      if (is.get() != ')') {
+        is.setstate(std::ios_base::failbit);
       }
+    } else {
+      Number constant;
+      is >> constant;
+      term = NumberExpression<Number>::constant(constant);
+    }
+    return is;
+  }
+
+  template <typename Number>
+  static inline std::istream &operator>>(std::istream &is, NonSymbolic::NumberExpression<Number> &numberExpression) {
+    //! @note I should rewrite it by lex/yacc if I want more expressiveness.
+    readTerm(is, numberExpression);
+    // peek does not set failbit at the end of the stream, e.g., after a closing parenthesis
+    while (is.good() && is.peek() == ' ') {
+      is.get();
       char op = is.get();
       if (op != '+' && op != '-') {
         is.unget();
@@ -255,17 +269,8 @@ namespace NonSymbolic {
         return is;
       }
       auto child = std::make_shared<NonSymbolic::NumberExpression<Number>>(numberExpression);
-      std::shared_ptr<NonSymbolic::NumberExpression<Number>> leaf;
-      if (is.peek() == 'x') {
-        is.get();
-        VariableID id;
-        is >> id;
-        leaf = std::make_shared<NonSymbolic::NumberExpression<Number>>(id);
-      } else {
-        int constant;
-        is >> constant;
-        leaf = std::make_shared<NonSymbolic::NumberExpression<Number>>(NumberExpression<Number>::constant(constant));
-      }
+      auto leaf = std::make_shared<NonSymbolic::NumberExpression<Number>>();
+      readTerm(is, *leaf);
       if (op == '+') {
         numberExpression = {NonSymbolic::NumberExpressionKind::PLUS, child, leaf};
       } else if (op == '-') {
@@ -550,23 +555,35 @@ static inline std::ostream &operator<<(std::ostream &os,
   return os;
 }
 
-static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpression &numberExpression) {
-  //! @note I should rewrite it by lex/yacc if I want more expressiveness.
+static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpression &numberExpression);
+
+//! @brief Read a variable, a constant, or an expression in parentheses
+static inline std::istream &readTerm(std::istream &is, Symbolic::NumberExpression &term) {
   if (is.peek() == 'x') {
     is.get();
     VariableID id;
     is >> id;
-    numberExpression = Parma_Polyhedra_Library::Variable(id);
-  } else {
-    int constant;
-    is >> constant;
-    numberExpression = Symbolic::NumberExpression{constant};
-  }
-  while (is.good()) {
-    if (is.get() != ' ') {
-      is.unget();
-      return is;
+    term = Parma_Polyhedra_Library::Variable(id);
+  } else if (is.peek() == '(') {
+    is.get();
+    is >> term;
+    if (is.get() != ')') {
+      is.setstate(std::ios_base::failbit);
     }
+  } else {
+    PPLRational constant;
+    is >> constant;
+    term = Symbolic::NumberExpression{constant};
+  }
+  return is;
+}
+
+static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpression &numberExpression) {
+  //! @note I should rewrite it by lex/yacc if I want more expressiveness.
+  readTerm(is, numberExpression);
+  // peek does not set failbit at the end of the stream, e.g., after a closing parenthesis
+  while (is.good() && is.peek() == ' ') {
+    is.get();
     char op = is.get();
     if (op != '+' && op != '-') {
       is.unget();
@@ -579,16 +596,7 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberExpress
       return is;
     }
     Symbolic::NumberExpression leaf;
-    if (is.peek() == 'x') {
-      is.get();
-      VariableID id;
-      is >> id;
-      leaf = Parma_Polyhedra_Library::Variable(id);
-    } else {
-      int constant;
-      is >> constant;
-      leaf = Symbolic::NumberExpression{constant};
-    }
+    readTerm(is, leaf);
     if (op == '+') {
       numberExpression += leaf;
     } else if (op == '-') {
@@ -617,16 +625,19 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberConstra
     return is;
   }
   is >> expr[1];
+  // Multiply both sides by the denominators because the coefficients in PPL are integers
+  const auto left = expr[0].linear * expr[1].denominator;
+  const auto right = expr[1].linear * expr[0].denominator;
   if (str == ">") {
-    numberConstraint = expr[0] > expr[1];
+    numberConstraint = left > right;
   } else if (str == ">=") {
-    numberConstraint = expr[0] >= expr[1];
+    numberConstraint = left >= right;
   } else if (str == "==") {
-    numberConstraint = expr[0] == expr[1];
+    numberConstraint = left == right;
   } else if (str == "<=") {
-    numberConstraint = expr[0] <= expr[1];
+    numberConstraint = left <= right;
   } else if (str == "<") {
-    numberConstraint = expr[0] < expr[1];
+    numberConstraint = left < right;
   } else {
     is.setstate(std::ios_base::failbit);
   }
@@ -636,7 +647,12 @@ static inline std::istream &operator>>(std::istream &is, Symbolic::NumberConstra
 static inline std::ostream &operator<<(std::ostream &os,
                                        const std::pair<VariableID, Symbolic::NumberExpression> &update) {
   using Parma_Polyhedra_Library::IO_Operators::operator<<;
-  os << "x" << update.first << " := " << update.second;
+  os << "x" << update.first << " := ";
+  if (update.second.denominator == 1) {
+    os << update.second.linear;
+  } else {
+    os << "(" << update.second.linear << ")/" << update.second.denominator;
+  }
   return os;
 }
 
@@ -761,11 +777,6 @@ namespace Symbolic {
 namespace Parma_Polyhedra_Library {
   static inline std::istream &operator>>(std::istream &is, std::vector<Parma_Polyhedra_Library::Constraint> &constraints) {
     return parse_vector(is, constraints);
-  }
-
-  static inline std::istream &operator>>(
-      std::istream &is, std::vector<std::pair<VariableID, Parma_Polyhedra_Library::Linear_Expression>> &updates) {
-    return parse_vector(is, updates);
   }
 } // namespace Parma_Polyhedra_Library
 

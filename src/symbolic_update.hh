@@ -22,10 +22,10 @@ namespace Symbolic {
         stringEnv[to] = result;
       }
       for (const auto &update: numberUpdate) {
-        const auto from = update.second;
+        const auto &from = update.second;
         const auto to = update.first;
         Parma_Polyhedra_Library::Variable toVar(to);
-        numEnv.affine_image(toVar, from);
+        numEnv.affine_image(toVar, from.linear, from.denominator);
         // numEnv.unconstrain(toVar);
         // Parma_Polyhedra_Library::TimingConstraint constraint = toVar == from;
         // numEnv.add_constraint(constraint);

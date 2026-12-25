@@ -36,7 +36,7 @@ Numeric constraints use `<`, `<=`, `=`, `<>`, `>=`, and `>`:
 | `n < m` | less than |
 | `n <= m` | less than or equal |
 | `n = m` | numeric equality |
-| `n <> m` | numeric disequality |
+| `n <> m` | numeric disequality (only in the Boolean mode) |
 | `n >= m` | greater than or equal |
 | `n > m` | greater than |
 
@@ -46,7 +46,10 @@ Numeric expressions may use identifiers, numbers, parentheses, `+`, and `-`:
 amount + fee <= limit - 1
 ```
 
-Numbers may be integers or decimals, with an optional leading `-`.
+Numbers may be integers or decimals, with an optional leading `-`. Decimals are
+exact in the data-parametric and parametric modes. In the Boolean mode, they are
+double-precision floating-point numbers, so prefer `<=` and `>=` to `=` for computed
+decimals.
 
 Updates
 -------
